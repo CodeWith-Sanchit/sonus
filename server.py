@@ -151,6 +151,7 @@ class DocFiles(StaticFiles):
         return await super().get_response(path, scope)
 
 
+from src.paths import DATA_DIR, outputs_dir, resource_path
 from src.presets import presets_router
 from src.ssml import needs_ssml, to_ssml
 from src.stt.base import discover as discover_stt
@@ -166,7 +167,7 @@ from src.voice_descriptions import get_voice_description
 TTS_ENGINES = discover_tts()
 STT_ENGINES = discover_stt()
 
-OUTPUTS_DIR = os.path.join(os.getcwd(), "outputs", "server")
+OUTPUTS_DIR = os.path.join(outputs_dir(), "server")
 
 # Simple TTL cache for /outputs/detail
 _outputs_cache = {"ts": 0, "data": None}
@@ -1893,7 +1894,7 @@ async def openai_speech(req: OpenAIRequest, request: Request):
                     if os.path.exists(sfx_path):
                         resolved_local = sfx_path
                     else:
-                        resolved_local = os.path.join(os.getcwd(), seg.src)
+                        resolved_local = os.path.join(DATA_DIR, seg.src)
                 if not os.path.exists(resolved_local):
                     if seg.fallback_text:
                         fallback_seg = TextSegment(
@@ -1989,7 +1990,7 @@ async def openai_speech(req: OpenAIRequest, request: Request):
                         if os.path.exists(sfx_path):
                             resolved_local = sfx_path
                         else:
-                            resolved_local = os.path.join(os.getcwd(), seg.src)
+                            resolved_local = os.path.join(DATA_DIR, seg.src)
                     if os.path.exists(resolved_local):
                         audio_file_path = resolved_local
 
@@ -2218,8 +2219,8 @@ app.add_route("/mcp", route=mcp_handler, include_in_schema=False)
 app.add_route("/mcp/", route=mcp_handler, include_in_schema=False)
 app.router.lifespan_context = mcp_lifespan
 
-app.mount("/mcp-docs", DocFiles(directory="docs", html=True), name="mcp-docs")
-app.mount("/", StaticFiles(directory="static", html=True), name="ui")
+app.mount("/mcp-docs", DocFiles(directory=resource_path("docs"), html=True), name="mcp-docs")
+app.mount("/", StaticFiles(directory=resource_path("static"), html=True), name="ui")
 
 
 if __name__ == "__main__":

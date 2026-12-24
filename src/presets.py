@@ -5,8 +5,9 @@ import time
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-PRESETS_DIR = os.path.join(os.getcwd(), "presets")
-os.makedirs(PRESETS_DIR, exist_ok=True)
+from src.paths import presets_dir
+
+PRESETS_DIR = presets_dir()
 
 presets_router = APIRouter(tags=["presets"])
 

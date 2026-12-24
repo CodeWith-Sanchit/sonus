@@ -12,6 +12,7 @@ import src.stt  # noqa: F401
 from src.cache import get_loaded_models as get_loaded_models_helper
 from src.cache import unload_models as unload_models_helper
 from src.engines.base import discover as discover_tts
+from src.paths import outputs_dir
 from src.presets import _list_presets as _list_presets_raw
 from src.stt.base import discover as discover_stt
 from src.utils import SFX_DIR, get_audio_duration
@@ -20,7 +21,7 @@ from src.voice_descriptions import get_all_descriptions, get_model_voices
 TTS_ENGINES = discover_tts()
 STT_ENGINES = discover_stt()
 
-OUTPUTS_DIR = os.path.join(os.getcwd(), "outputs", "server")
+OUTPUTS_DIR = os.path.join(outputs_dir(), "server")
 
 mcp = FastMCP("sonus")
 import logging; logging.getLogger("mcp").setLevel(logging.WARNING)

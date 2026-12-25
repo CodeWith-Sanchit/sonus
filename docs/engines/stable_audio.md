@@ -2,16 +2,21 @@
 
 Text-to-music generation via latent diffusion. Stable Audio Open generates variable-length (up to 47 s) stereo audio at 44.1 kHz from text prompts. Uses a three-component architecture: autoencoder waveform compression, T5 text encoder, and transformer-based diffusion (DiT).
 
-## Model
+## Models
 
-| Model Key | HF Repo | Size | Capabilities |
-|---|---|---|---|
-| `stable-audio-open-1.0` | `stabilityai/stable-audio-open-1.0` | ~3.2 GB | text-to-music |
+| Model Key | HF Repo | Size | Max Duration | Capabilities |
+|---|---|---|---|---|
+| `stable-audio-open-1.0` | `stabilityai/stable-audio-open-1.0` | ~3.2 GB | 47 s | text-to-music |
+| `stable-audio-open-small` | `stabilityai/stable-audio-open-small` | ~1.4 GB | 11 s | text-to-music, text-to-sfx |
 
 ## Download
 
 ```bash
 hf download stabilityai/stable-audio-open-1.0 --local-dir models/stable_audio/stable-audio-open-1.0
+
+# Gated model — accept license on HuggingFace first, then:
+hf auth login
+hf download stabilityai/stable-audio-open-small --local-dir models/stable_audio/stable-audio-open-small
 ```
 
 ## Install Dependencies
@@ -59,5 +64,6 @@ Duration | ~Time (MPS, float32)
 
 - Output is **stereo** 24 kHz WAV (unlike most Sonus engines which output mono).
 - `PYTORCH_ENABLE_MPS_FALLBACK=1` is set automatically for Apple Silicon compatibility.
-- The model is **not gated** — no HF token or TOS acceptance required.
+- `stable-audio-open-1.0` is **not gated** — no HF token or TOS acceptance required.
+- `stable-audio-open-small` **is gated** — accept the license at `huggingface.co/stabilityai/stable-audio-open-small` and run `hf auth login` before downloading.
 - Uses `diffusers.StableAudioPipeline` — no `stable-audio-tools` package needed.

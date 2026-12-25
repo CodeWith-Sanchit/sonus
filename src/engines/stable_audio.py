@@ -38,6 +38,17 @@ _MODELS: dict[str, dict] = {
         "description": "Latent diffusion — high-quality stereo audio, up to 47 s, 44.1 kHz",
         "size": "3.2 GB",
         "capabilities": ["text_to_music"],
+        "max_duration": 47.0,
+    },
+    "stable-audio-open-small": {
+        "hf": "stabilityai/stable-audio-open-small",
+        "name": "Stable Audio Open Small",
+        "description": (
+            "Lightweight 44.1 kHz stereo model for faster local music/SFX (up to 11 s, gated HF)"
+        ),
+        "size": "1.4 GB",
+        "capabilities": ["text_to_music", "text_to_sfx"],
+        "max_duration": 11.0,
     },
 }
 
@@ -53,6 +64,11 @@ _install_commands: dict[str, list[str]] = {
     "stable-audio-open-1.0": [
         "hf download stabilityai/stable-audio-open-1.0 --local-dir"
         " models/stable_audio/stable-audio-open-1.0",
+    ],
+    "stable-audio-open-small": [
+        "hf auth login  # accept license at huggingface.co/stabilityai/stable-audio-open-small",
+        "hf download stabilityai/stable-audio-open-small --local-dir"
+        " models/stable_audio/stable-audio-open-small",
     ],
 }
 
@@ -140,13 +156,14 @@ class StableAudioEngine(BaseEngine):
                 detail="'input' (text prompt) is required for music generation",
             )
 
-        duration = request.get("duration", _DEFAULT_DURATION)
-        if not (_MIN_DURATION <= duration <= _MAX_DURATION):
+        max_dur = _MODELS[model_key].get("max_duration", _MAX_DURATION)
+        duration = request.get("duration", min(_DEFAULT_DURATION, max_dur))
+        if not (_MIN_DURATION <= duration <= max_dur):
             raise HTTPException(
                 status_code=422,
                 detail=(
                     f"Duration must be between {_MIN_DURATION}s "
-                    f"and {_MAX_DURATION}s (got {duration}s)"
+                    f"and {max_dur}s for '{model_key}' (got {duration}s)"
                 ),
             )
 

@@ -89,18 +89,27 @@ _MIN_DURATION = 1.0
 _AUDIOGEN_DEFAULT_DURATION = 5.0
 _AUDIOGEN_MAX_DURATION = 10.0
 
+_INCLUDE_FLAGS = (
+    '--include state_dict.bin --include compression_state_dict.bin'
+    ' --include "*.json" --include spiece.model'
+)
+
 _install_commands: dict[str, list[str]] = {
     "musicgen-small": [
-        "hf download facebook/musicgen-small --local-dir models/musicgen/musicgen-small",
+        f"hf download facebook/musicgen-small --local-dir models/musicgen/musicgen-small"
+        f" {_INCLUDE_FLAGS}",
     ],
     "musicgen-medium": [
-        "hf download facebook/musicgen-medium --local-dir models/musicgen/musicgen-medium",
+        f"hf download facebook/musicgen-medium --local-dir models/musicgen/musicgen-medium"
+        f" {_INCLUDE_FLAGS}",
     ],
     "musicgen-large": [
-        "hf download facebook/musicgen-large --local-dir models/musicgen/musicgen-large",
+        f"hf download facebook/musicgen-large --local-dir models/musicgen/musicgen-large"
+        f" {_INCLUDE_FLAGS}",
     ],
     "audiogen-medium": [
-        "hf download facebook/audiogen-medium --local-dir models/musicgen/audiogen-medium",
+        f"hf download facebook/audiogen-medium --local-dir models/musicgen/audiogen-medium"
+        f" {_INCLUDE_FLAGS}",
     ],
 }
 
@@ -116,6 +125,15 @@ def _get_cls(model_key: str):
 
 def _hf_repo(model_key: str) -> str:
     return _MODELS[model_key]["hf"]
+
+
+def _has_weights(model_key: str) -> bool:
+    p = model_path(MODELS_DIR, model_key)
+    if not p:
+        return False
+    return os.path.isfile(os.path.join(p, "state_dict.bin")) and os.path.isfile(
+        os.path.join(p, "compression_state_dict.bin")
+    )
 
 
 @register
@@ -138,7 +156,7 @@ class MusicgenEngine(BaseEngine):
                 "capabilities": _MODELS[model_key]["capabilities"],
                 "description": _MODELS[model_key]["description"],
                 "size": _MODELS[model_key]["size"],
-                "available": model_path(MODELS_DIR, model_key) is not None and _MLX_AVAILABLE,
+                "available": _has_weights(model_key) and _MLX_AVAILABLE,
                 "mlx_required": True,
                 "voices": {},
                 "languages": ["en"],

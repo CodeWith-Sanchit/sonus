@@ -133,9 +133,13 @@ comps['audio-player'] = {
 comps['voice-panel'] = {
   template: '#voice-panel-template',
   data() {
-    return { renaming: null, activeTab: 'standard', searchQuery: '' };
+    return { renaming: null, searchQuery: '' };
   },
   computed: {
+    activeTab: {
+      get() { return this.$store.voicePanelTab || 'standard'; },
+      set(val) { this.$store.voicePanelTab = val; },
+    },
     items() {
       const all = this.$store.voiceDetails || [];
       let filtered = all;
@@ -529,11 +533,209 @@ comps['generate-form'] = {
       transcribeStagingStatusClass: '',
       transcribeUrlFetching: false,
       expandedFileGroups: {},
+      _textareaObserver: null,
+      lastTemplateId: 'feature_showcase',
+      musicGenres: ['lo-fi hip hop', 'ambient', 'cinematic', 'synthwave', 'rock', 'jazz', 'electronic', 'orchestral'],
+      musicMoods: ['calm', 'tense', 'upbeat', 'melancholic', 'epic', 'mysterious', 'playful'],
+      musicInstruments: ['piano', 'acoustic guitar', 'synth pad', 'drums', 'strings', 'warm bass', 'vinyl crackle'],
+      musicTempos: ['slow 70 BPM', 'mid-tempo 100 BPM', 'fast 130 BPM', 'driving beat', 'halftime groove'],
+      musicSfxCategories: ['UI click', 'footsteps on gravel', 'heavy rain and thunder', 'wooden door slam', 'distant crowd murmur', 'cinematic whoosh', 'deep sub impact', 'forest night ambience'],
+      musicTemplates: [
+        {
+          id: 'lofi_study',
+          label: 'Lo-Fi Study Beat',
+          text: 'warm lo-fi hip hop beat, dusty vinyl crackle, mellow Rhodes electric piano chords, soft brushed snare, deep rounded bassline, slow 75 BPM, calm late-night study mood',
+        },
+        {
+          id: 'cinematic_hit',
+          label: 'Cinematic Trailer Hit',
+          text: 'massive cinematic trailer impact hit, deep sub bass boom, metallic riser leading into a resonant orchestral brass swell, wide reverb tail, tense and epic atmosphere',
+        },
+        {
+          id: 'podcast_intro',
+          label: 'Podcast Intro Sting',
+          text: 'clean upbeat podcast intro sting, crisp acoustic guitar strum, subtle synth pad swell, light shaker percussion, confident and welcoming mood, mid-tempo 110 BPM',
+        },
+        {
+          id: 'forest_rain',
+          label: 'Forest Rain Ambience',
+          text: 'steady gentle rain falling on dense forest leaves, soft distant rolling thunder, occasional birdsong under canopy, immersive natural stereo ambience',
+        },
+        {
+          id: 'retro_powerup',
+          label: 'Retro Game Power-Up',
+          text: 'classic 8-bit chiptune power-up sound effect, bright ascending square-wave arpeggio, playful energetic tone, crisp short decay',
+        },
+        {
+          id: 'scifi_ui',
+          label: 'Sci-Fi UI Transition',
+          text: 'sleek futuristic sci-fi interface transition sound, smooth filtered synth whoosh with subtle crystalline chime, clean digital precision, minimal reverb',
+        },
+        {
+          id: 'suspense_drone',
+          label: 'Suspense Drone',
+          text: 'dark cinematic suspense drone, slowly evolving detuned low strings, distant echoing metallic pulses, eerie cold atmosphere, slow tension build',
+        },
+      ],
+      ssmlTemplates: [
+        {
+          id: 'feature_showcase',
+          label: 'Feature Showcase',
+          text: `<speak>
+  <p>
+    <s>Hello, welcome to Sonus.</s>
+    <s>This is a demonstration of all SSML features.</s>
+  </p>
+
+  <break time="1s"/>
+
+  <p>
+    We can spell words like <say-as interpret-as="characters">SSML</say-as>,
+    or substitute abbreviations like <sub alias="World Wide Web">WWW</sub>.
+  </p>
+
+  <break time="800ms"/>
+
+  <voice name="am_adam">
+    <p>
+      <s>I am speaking in a different voice.</s>
+      <prosody rate="1.4">And now I am speaking much faster.</prosody>
+    </p>
+  </voice>
+
+  <break time="500ms"/>
+  Narrator voice is back. Enjoy speaking freely!
+</speak>`,
+        },
+        {
+          id: 'podcast_dialogue',
+          label: 'Podcast Dialogue',
+          text: `<speak>
+  <voice name="af_bella">
+    <p><s>Welcome back to Local Audio Lab.</s> <s>Today we are testing multi-voice speech synthesis completely offline.</s></p>
+  </voice>
+
+  <break time="500ms"/>
+
+  <voice name="am_adam">
+    <p><s>Thanks for having me!</s> <prosody rate="1.05">What surprised me most is how natural the pacing sounds when you add short pauses between thoughts.</prosody></p>
+  </voice>
+
+  <break time="400ms"/>
+
+  <voice name="af_bella">
+    <p><s>Exactly.</s> <s>You can even plug in sound effects or switch engines using the same <say-as interpret-as="characters">API</say-as>.</s></p>
+  </voice>
+</speak>`,
+        },
+        {
+          id: 'storytelling',
+          label: 'Dramatic Storytelling',
+          text: `<speak>
+  <prosody rate="0.9">
+    <p><s>The lighthouse had been silent for twenty years.</s></p>
+  </prosody>
+
+  <break time="1s"/>
+
+  <p><s>Then, just past midnight, the brass lantern flickered once.</s></p>
+
+  <break time="600ms"/>
+
+  <voice name="am_adam">
+    <prosody rate="1.15"><s>Did you see that?</s> <s>Someone is up there!</s></prosody>
+  </voice>
+
+  <break time="800ms"/>
+
+  <prosody rate="0.85">
+    <p><s>Outside, the storm held its breath.</s></p>
+  </prosody>
+</speak>`,
+        },
+        {
+          id: 'product_ad',
+          label: 'Product Announcement',
+          text: `<speak>
+  <prosody rate="1.1">
+    <p><s>Introducing Sonus.</s> <s>Your private, local audio studio.</s></p>
+  </prosody>
+
+  <break time="500ms"/>
+
+  <p>
+    <s>Run <sub alias="text to speech">TTS</sub>, sound effects, music, and transcription right on your own machine.</s>
+    <s>No cloud lock-in.</s>
+    <s>One <say-as interpret-as="characters">API</say-as> for every model.</s>
+  </p>
+
+  <break time="600ms"/>
+
+  <prosody rate="0.95"><s>Speak freely.</s></prosody>
+</speak>`,
+        },
+        {
+          id: 'tutorial',
+          label: 'Step-by-Step Tutorial',
+          text: `<speak>
+  <p><s>Quick setup guide for Sonus.</s></p>
+
+  <break time="600ms"/>
+
+  <p><s>Step one.</s> <s>Pick an engine and model from the dropdown below.</s></p>
+
+  <break time="800ms"/>
+
+  <p><s>Step two.</s> <s>Use the toolbar to insert pauses, voice switches, or <say-as interpret-as="characters">SFX</say-as> cues.</s></p>
+
+  <break time="800ms"/>
+
+  <p><s>Step three.</s> <s>Click Generate, then save or inspect the output from the right panel.</s></p>
+</speak>`,
+        },
+        {
+          id: 'news_brief',
+          label: 'News Brief',
+          text: `<speak>
+  <p><s>Good morning. Here is your sixty-second audio brief.</s></p>
+
+  <break time="700ms"/>
+
+  <p><s>Open-weight speech models continue to shrink while improving expressiveness, making real-time local narration practical on consumer hardware.</s></p>
+
+  <break time="900ms"/>
+
+  <p><s>Developers are increasingly pairing <sub alias="speech to text">STT</sub> validation with automated pipelines to catch pronunciation drift early.</s></p>
+
+  <break time="700ms"/>
+
+  <p><s>That is all for this update.</s></p>
+</speak>`,
+        },
+      ],
     };
+  },
+  mounted() {
+    this.$nextTick(() => this._observeActiveTextarea());
+  },
+  unmounted() {
+    if (this._textareaObserver) {
+      this._textareaObserver.disconnect();
+      this._textareaObserver = null;
+    }
+  },
+  watch: {
+    '$store.activeTab'() {
+      this.$nextTick(() => this._observeActiveTextarea());
+    },
   },
   computed: {
     selectedModel() {
       return this.$store.models.find(m => m.id === this.$store.form.model) || null;
+    },
+    currentTemplateLabel() {
+      const tpl = this.ssmlTemplates.find(t => t.id === this.lastTemplateId);
+      return tpl ? tpl.label : 'Feature Showcase';
     },
     capabilities() {
       return (this.selectedModel && this.selectedModel.capabilities) || [];
@@ -583,6 +785,24 @@ comps['generate-form'] = {
     },
     musicModelDesc() {
       return (this.selectedMusicModel && this.selectedMusicModel.description) || '';
+    },
+    musicPromptHint() {
+      const caps = (this.selectedMusicModel && this.selectedMusicModel.capabilities) || [];
+      const hasSfx = caps.includes('text_to_sfx');
+      const hasMusic = caps.includes('text_to_music');
+      if (hasSfx && !hasMusic) return 'Tip: Describe the sound source, material, environment, and intensity.';
+      if (hasMusic && !hasSfx) return 'Tip: Include genre, mood, instruments, and tempo.';
+      if (hasMusic && hasSfx) return 'Tip: For music include genre/mood/tempo; for SFX describe source, material, and space.';
+      return 'Tip: Select a model, then describe genre, mood, instruments, or sound source.';
+    },
+    musicPromptStats() {
+      const t = (this.$store.musicForm.text || '').trim();
+      const words = t ? t.split(/\s+/).length : 0;
+      return `${words} word${words === 1 ? '' : 's'} · ${this.$store.musicForm.text.length} chars`;
+    },
+    currentMusicTemplateLabel() {
+      const tpl = this.musicTemplates.find(t => t.id === this.$store.lastMusicTemplateId);
+      return tpl ? tpl.label : 'Lo-Fi Study Beat';
     },
     engineOrder() {
       return ['qwen', 'kokoro', 'piper', 'chatterbox'];
@@ -892,32 +1112,83 @@ comps['generate-form'] = {
     insertSubTag() {
       this.insertSSMLTag('sub', { alias: 'substitution' });
     },
-    loadSSMLTemplate() {
-      this.$store.form.text = `<speak>
-  <p>
-    <s>Hello, welcome to Sonus.</s>
-    <s>This is a demonstration of all SSML features.</s>
-  </p>
-  
-  <break time="1s"/>
-  
-  <p>
-    We can spell words like <say-as interpret-as="characters">SSML</say-as>,
-    or substitute abbreviations like <sub alias="World Wide Web">WWW</sub>.
-  </p>
-  
-  <break time="800ms"/>
-  
-  <voice name="am_adam">
-    <p>
-      <s>I am speaking in a different voice.</s>
-      <prosody rate="1.4">And now I am speaking much faster.</prosody>
-    </p>
-  </voice>
-  
-  <break time="500ms"/>
-  Narrator voice is back. Enjoy speaking freely!
-</speak>`;
+    _observeActiveTextarea() {
+      if (this._textareaObserver) {
+        this._textareaObserver.disconnect();
+        this._textareaObserver = null;
+      }
+      if (typeof ResizeObserver === 'undefined') return;
+      const tab = this.$store.activeTab;
+      const id = tab === 'generate' ? 'text' : tab === 'music' ? 'music-text' : null;
+      const storeKey = tab === 'generate' ? 'text' : tab === 'music' ? 'musicText' : null;
+      if (!id || !storeKey) return;
+      const el = document.getElementById(id);
+      if (!el) return;
+      let seenInitial = false;
+      const ro = new ResizeObserver(() => {
+        if (!el.isConnected || el.offsetParent === null) return;
+        const h = Math.round(el.offsetHeight);
+        if (seenInitial && h >= 80) {
+          this.$store.textareaHeights[storeKey] = h;
+        }
+        seenInitial = true;
+      });
+      ro.observe(el);
+      this._textareaObserver = ro;
+    },
+    onTemplateSelect(event) {
+      const id = event.target.value;
+      if (id) {
+        this.loadSSMLTemplate(id);
+      }
+      event.target.value = '';
+    },
+    loadSSMLTemplate(templateId) {
+      const id = typeof templateId === 'string' && templateId ? templateId : this.lastTemplateId;
+      const tpl = this.ssmlTemplates.find(t => t.id === id) || this.ssmlTemplates[0];
+      if (!tpl) return;
+      this.lastTemplateId = tpl.id;
+      this.$store.form.text = tpl.text;
+    },
+    onMusicTokenSelect(event) {
+      const token = event.target.value;
+      if (token) {
+        const el = document.getElementById('music-text');
+        const current = this.$store.musicForm.text || '';
+        if (el && typeof el.selectionStart === 'number') {
+          const start = el.selectionStart;
+          const end = el.selectionEnd;
+          const before = current.slice(0, start);
+          const after = current.slice(end);
+          const needsCommaBefore = before.trim().length > 0 && !before.trimEnd().endsWith(',');
+          const prefix = needsCommaBefore ? (before.endsWith(' ') ? ', ' : ', ') : (before.length > 0 && !/\s$/.test(before) ? ' ' : '');
+          const cleanBefore = needsCommaBefore ? before.trimEnd() : before;
+          const suffix = after.trim().length > 0 && !after.trimStart().startsWith(',') ? ', ' : '';
+          this.$store.musicForm.text = cleanBefore + prefix + token + suffix + after;
+          this.$nextTick(() => {
+            el.focus();
+            const pos = (cleanBefore + prefix + token).length;
+            el.setSelectionRange(pos, pos);
+          });
+        } else {
+          this.$store.musicForm.text = current.trim() ? `${current.trim()}, ${token}` : token;
+        }
+      }
+      event.target.value = '';
+    },
+    onMusicTemplateSelect(event) {
+      const id = event.target.value;
+      if (id) {
+        this.loadMusicTemplate(id);
+      }
+      event.target.value = '';
+    },
+    loadMusicTemplate(templateId) {
+      const id = typeof templateId === 'string' && templateId ? templateId : this.$store.lastMusicTemplateId;
+      const tpl = this.musicTemplates.find(t => t.id === id) || this.musicTemplates[0];
+      if (!tpl) return;
+      this.$store.lastMusicTemplateId = tpl.id;
+      this.$store.musicForm.text = tpl.text;
     },
     engineLabel(engine) {
       return engine.charAt(0).toUpperCase() + engine.slice(1);
@@ -1008,15 +1279,7 @@ comps['generate-form'] = {
     stripSSML() {
       const text = this.$store.form.text.trim();
       if (!text.startsWith('<speak')) return;
-      try {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(text, 'application/xml');
-        const plain = doc.body?.textContent || doc.documentElement?.textContent || '';
-        this.$store.form.text = plain.trim().replace(/\s+/g, ' ');
-      } catch (e) {
-        this.genStatus = 'Failed to strip SSML: ' + e.message;
-        this.genStatusClass = 'error';
-      }
+      this.$store.showStripSSMLConfirm = true;
     },
     async onSubmit() {
       const m = this.$store.form.model;
@@ -2045,6 +2308,96 @@ comps['confirm-reset-modal'] = {
   },
 };
 
+comps['confirm-strip-ssml-modal'] = {
+  template: '#confirm-strip-ssml-modal-template',
+  methods: {
+    confirm() {
+      const text = (this.$store.form.text || '').trim();
+      this.$store.showStripSSMLConfirm = false;
+      if (!text.startsWith('<speak')) return;
+      try {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(text, 'application/xml');
+        if (doc.querySelector('parsererror')) {
+          throw new Error('Invalid SSML XML. Fix syntax errors before converting to plain text.');
+        }
+        doc.querySelectorAll('break').forEach(el => el.replaceWith(doc.createTextNode(' ')));
+        doc.querySelectorAll('audio').forEach(el => el.remove());
+        doc.querySelectorAll('p').forEach(el => el.appendChild(doc.createTextNode('\n\n')));
+        doc.querySelectorAll('s').forEach(el => el.appendChild(doc.createTextNode(' ')));
+        const raw = doc.documentElement?.textContent || '';
+        this.$store.form.text = raw
+          .split('\n')
+          .map(line => line.replace(/[ \t]+/g, ' ').trim())
+          .join('\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+      } catch (e) {
+        this.$store.genStatus = 'Failed to strip SSML: ' + e.message;
+        this.$store.genStatusClass = 'error';
+      }
+    },
+    close() { this.$store.showStripSSMLConfirm = false; },
+  },
+};
+
+comps['confirm-remove-model-modal'] = {
+  template: '#confirm-remove-model-modal-template',
+  data() {
+    return {
+      includeCache: false,
+      removing: false,
+      error: '',
+    };
+  },
+  computed: {
+    item() { return this.$store.removeModelItem || {}; },
+    modelTargets() {
+      return (this.item.remove_targets || []).filter(t => !t.is_cache);
+    },
+    cacheTargets() {
+      return (this.item.remove_targets || []).filter(t => t.is_cache);
+    },
+  },
+  methods: {
+    async confirm() {
+      if (this.removing || !this.item.id) return;
+      this.removing = true;
+      this.error = '';
+      try {
+        const url = '/v1/models/' + encodeURIComponent(this.item.id) + (this.includeCache ? '?include_cache=true' : '');
+        const resp = await fetch(url, { method: 'DELETE' });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          this.error = data.detail || ('Failed to remove model (HTTP ' + resp.status + ')');
+          return;
+        }
+        const [modelData, sttData] = await Promise.all([
+          fetch('/v1/models?extras=true').then(r => r.json()).catch(() => null),
+          fetch('/v1/stt/models').then(r => r.json()).catch(() => null),
+        ]);
+        if (modelData) {
+          this.$store.models = modelData.data || (Array.isArray(modelData) ? modelData : []);
+        }
+        if (sttData && sttData.data) {
+          this.$store.e2eModels = sttData.data;
+        }
+        this.close();
+      } catch (err) {
+        this.error = 'Remove failed: ' + err.message;
+      } finally {
+        this.removing = false;
+      }
+    },
+    close() {
+      this.$store.showRemoveModel = false;
+      this.$store.removeModelItem = null;
+      this.includeCache = false;
+      this.error = '';
+    },
+  },
+};
+
 comps['save-output-modal'] = {
   template: '#save-output-modal-template',
   data() {
@@ -2822,7 +3175,17 @@ comps['params-modal'] = {
 comps['manage-models-modal'] = {
   template: '#manage-models-modal-template',
   data() {
-    return { activeTab: 'tts', expanded: {}, musicExpanded: {}, sttExpanded: {}, status: '', statusClass: '' };
+    return {
+      activeTab: 'tts',
+      expanded: {},
+      musicExpanded: {},
+      sttExpanded: {},
+      status: '',
+      statusClass: '',
+      downloadJobs: {},
+      removing: {},
+      _dlPollTimer: null,
+    };
   },
   computed: {
     groups() {
@@ -2844,11 +3207,7 @@ comps['manage-models-modal'] = {
       this.engineNames.forEach(eng => {
         const models = this.groups[eng];
         const avail = models.filter(m => m.available).length;
-        const gb = models.reduce((sum, m) => {
-          if (!m.size) return sum;
-          const p = m.size.match(/([\d.]+)\s*(GB|MB)/i);
-          return p ? sum + (p[2].toUpperCase() === 'GB' ? parseFloat(p[1]) : parseFloat(p[1]) / 1000) : sum;
-        }, 0);
+        const gb = models.reduce((sum, m) => sum + this._modelBytes(m) / (1024 ** 3), 0);
         s[eng] = { available: avail, total: models.length, totalGb: Math.round(gb * 10) / 10, availClass: avail === 0 ? 'avail-none' : avail < models.length ? 'avail-some' : 'avail-all' };
       });
       return s;
@@ -2870,11 +3229,7 @@ comps['manage-models-modal'] = {
       this.sttEngineNames.forEach(eng => {
         const models = this.sttGroups[eng];
         const avail = models.filter(m => m.available).length;
-        const gb = models.reduce((sum, m) => {
-          if (!m.size) return sum;
-          const p = m.size.match(/([\d.]+)\s*(GB|MB)/i);
-          return p ? sum + (p[2].toUpperCase() === 'GB' ? parseFloat(p[1]) : parseFloat(p[1]) / 1000) : sum;
-        }, 0);
+        const gb = models.reduce((sum, m) => sum + this._modelBytes(m) / (1024 ** 3), 0);
         s[eng] = { available: avail, total: models.length, totalGb: Math.round(gb * 10) / 10, availClass: avail === 0 ? 'avail-none' : avail < models.length ? 'avail-some' : 'avail-all' };
       });
       return s;
@@ -2897,42 +3252,88 @@ comps['manage-models-modal'] = {
       this.musicEngineNames.forEach(eng => {
         const models = this.musicGroups[eng];
         const avail = models.filter(m => m.available).length;
-        const gb = models.reduce((sum, m) => {
-          if (!m.size) return sum;
-          const p = m.size.match(/([\d.]+)\s*(GB|MB)/i);
-          return p ? sum + (p[2].toUpperCase() === 'GB' ? parseFloat(p[1]) : parseFloat(p[1]) / 1000) : sum;
-        }, 0);
+        const gb = models.reduce((sum, m) => sum + this._modelBytes(m) / (1024 ** 3), 0);
         s[eng] = { available: avail, total: models.length, totalGb: Math.round(gb * 10) / 10, availClass: avail === 0 ? 'avail-none' : avail < models.length ? 'avail-some' : 'avail-all' };
       });
       return s;
     },
     totalDownloadedSizeGb() {
-      let totalGb = 0;
-      const parseSizeToGb = (sizeStr) => {
-        if (!sizeStr) return 0;
-        const p = sizeStr.match(/([\d.]+)\s*(GB|MB)/i);
-        if (!p) return 0;
-        const val = parseFloat(p[1]);
-        return p[2].toUpperCase() === 'GB' ? val : val / 1000;
-      };
-      
+      let totalBytes = 0;
       (this.$store.models || []).forEach(m => {
-        if (m.available) {
-          totalGb += parseSizeToGb(m.size);
-        }
+        if (m.available) totalBytes += this._modelBytes(m);
       });
-      
       (this.$store.e2eModels || []).forEach(m => {
-        if (m.available) {
-          totalGb += parseSizeToGb(m.size);
-        }
+        if (m.available) totalBytes += this._modelBytes(m);
       });
-      
-      return Math.round(totalGb * 10) / 10;
+      return Math.round((totalBytes / (1024 ** 3)) * 10) / 10;
     },
   },
-  mounted() {},
+  mounted() {
+    this._pollDownloads();
+  },
+  unmounted() {
+    if (this._dlPollTimer) {
+      clearTimeout(this._dlPollTimer);
+      this._dlPollTimer = null;
+    }
+  },
   methods: {
+    _modelBytes(m) {
+      if (typeof m.disk_bytes === 'number' && m.disk_bytes > 0) return m.disk_bytes;
+      if (!m.size) return 0;
+      const p = m.size.match(/([\d.]+)\s*(GB|MB|KB)/i);
+      if (!p) return 0;
+      const val = parseFloat(p[1]);
+      const unit = p[2].toUpperCase();
+      if (unit === 'GB') return val * (1024 ** 3);
+      if (unit === 'MB') return val * (1024 ** 2);
+      return val * 1024;
+    },
+    async _refreshModels() {
+      const [modelData, sttData] = await Promise.all([
+        fetch('/v1/models?extras=true').then(r => r.json()).catch(() => null),
+        fetch('/v1/stt/models').then(r => r.json()).catch(() => null),
+      ]);
+      if (modelData) {
+        this.$store.models = modelData.data || (Array.isArray(modelData) ? modelData : []);
+      }
+      if (sttData && sttData.data) {
+        this.$store.e2eModels = sttData.data;
+      }
+    },
+    async _pollDownloads() {
+      if (this._dlPollTimer) {
+        clearTimeout(this._dlPollTimer);
+        this._dlPollTimer = null;
+      }
+      try {
+        const res = await fetch('/v1/models/downloads').then(r => r.json());
+        const jobs = res.jobs || {};
+        const prev = this.downloadJobs || {};
+        this.downloadJobs = jobs;
+        const justFinished = Object.keys(jobs).some(
+          k => prev[k] && prev[k].status === 'downloading' && jobs[k].status !== 'downloading'
+        );
+        if (justFinished) {
+          await this._refreshModels();
+          const doneKey = Object.keys(jobs).find(
+            k => prev[k] && prev[k].status === 'downloading' && jobs[k].status !== 'downloading'
+          );
+          if (doneKey && jobs[doneKey].status === 'done') {
+            this._flash('Downloaded "' + doneKey + '".', 'success');
+          } else if (doneKey && jobs[doneKey].status === 'error') {
+            this._flash('Download failed for "' + doneKey + '": ' + (jobs[doneKey].error || 'unknown error'), 'error');
+          }
+        }
+        const anyActive = Object.values(jobs).some(j => j.status === 'downloading');
+        if (anyActive) {
+          this._dlPollTimer = setTimeout(() => this._pollDownloads(), 2000);
+        }
+      } catch {}
+    },
+    isDownloading(id) {
+      return !!(this.downloadJobs[id] && this.downloadJobs[id].status === 'downloading');
+    },
     switchTab(tab) { this.activeTab = tab; },
     toggleEngine(name) {
       this.expanded[name] = !this.expanded[name];
@@ -2963,22 +3364,28 @@ comps['manage-models-modal'] = {
       if (pip) return 'rm ' + pip[1] + '/' + pip[2] + '.*';
       return null;
     },
-    confirmDownload(item) {
+    async confirmDownload(item) {
+      if (this.isDownloading(item.id)) return;
       const cmds = item.install.commands.join('\n');
-      if (!confirm('Download "' + item.name + '" (' + item.id + ')?\n\nIt is recommended to run these commands in your terminal:\n\n' + cmds + '\n\nCopy commands to clipboard?')) return;
-      this._copyAll(item.install.commands);
-      this._flash('Download commands copied to clipboard!', 'success');
+      if (!confirm('Download "' + item.name + '" (' + item.id + ')?\n\nCommands:\n' + cmds + '\n\nStart download now?')) return;
+      try {
+        const resp = await fetch('/v1/models/' + encodeURIComponent(item.id) + '/download', { method: 'POST' });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          this._flash(data.detail || ('Download failed (HTTP ' + resp.status + ')'), 'error');
+          return;
+        }
+        this.downloadJobs = { ...this.downloadJobs, [item.id]: data };
+        this._flash('Downloading "' + item.name + '"...', 'success');
+        this._pollDownloads();
+      } catch (err) {
+        this._flash('Download failed: ' + err.message, 'error');
+      }
     },
     confirmRemove(item) {
-      const rm = this.derivedRemove(item);
-      if (!rm) {
-        if (!confirm('Remove "' + item.name + '" (' + item.id + ')?\n\nNo automatic remove command available. Delete the model directory manually from models/')) return;
-        return;
-      }
-      const text = rm.join('\n');
-      if (!confirm('Remove "' + item.name + '" (' + item.id + ')?\n\nRun these commands in your terminal (recommended):\n\n' + text + '\n\nCopy commands to clipboard?')) return;
-      this._copyAll(rm);
-      this._flash('Remove commands copied to clipboard!', 'success');
+      if (this.removing[item.id]) return;
+      this.$store.removeModelItem = item;
+      this.$store.showRemoveModel = true;
     },
     copyAll(item) {
       const all = [];

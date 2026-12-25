@@ -3,8 +3,10 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -1442,7 +1444,10 @@ def delete_output(filename: str):
 def list_stt_models():
     models = []
     for engine in STT_ENGINES:
-        models.extend(engine.list_models())
+        for m in engine.list_models():
+            entry = dict(m)
+            _attach_disk_size(entry)
+            models.append(entry)
     return JSONResponse(content={"object": "list", "data": models})
 
 
@@ -1539,6 +1544,355 @@ def update_output_meta(filename: str, body: dict = Body(...)):
 # ---------------------------------------------------------------------------
 
 
+def _get_path_size_bytes(path: str) -> int:
+    total = 0
+    if os.path.isfile(path) or os.path.islink(path):
+        try:
+            return os.path.getsize(path)
+        except OSError:
+            return 0
+    if os.path.isdir(path):
+        for root, _dirs, files in os.walk(path):
+            for fname in files:
+                fpath = os.path.join(root, fname)
+                if not os.path.islink(fpath):
+                    try:
+                        total += os.path.getsize(fpath)
+                    except OSError:
+                        pass
+    return total
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes <= 0:
+        return "0 B"
+    if num_bytes >= 1024**3:
+        return f"{num_bytes / (1024**3):.1f} GB"
+    if num_bytes >= 1024**2:
+        return f"{num_bytes / (1024**2):.0f} MB"
+    return f"{max(1, round(num_bytes / 1024))} KB"
+
+
+_HF_CACHE_ROOT = os.path.realpath(os.path.expanduser("~/.cache/huggingface/hub"))
+
+_ENGINE_RUNTIME_NOTES: dict[str, dict] = {
+    "tangoflux": {
+        "note": (
+            "First run downloads google/flan-t5-large (~3.0 GB) into "
+            "~/.cache/huggingface/hub/ as its text encoder (one-time). Runs on MPS."
+        ),
+        "cache_dirs": ["models--google--flan-t5-large"],
+        "cache_shared": False,
+    },
+    "musicgen": {
+        "note": (
+            "First run downloads t5-base (~900 MB) into ~/.cache/huggingface/hub/ "
+            "as its CPU text encoder (shared across MusicGen & AudioGen)."
+        ),
+        "cache_dirs": ["models--t5-base"],
+        "cache_shared": True,
+    },
+    "stable_audio": {
+        "note": (
+            "All components load from models/stable_audio/. First run compiles MPS kernels "
+            "and may take 60–90 s per clip."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "audioldm": {
+        "note": (
+            "Forces CPU on macOS to avoid MPS static/noise bugs. First run loads CLAP, UNet, "
+            "VAE, and SpeechT5 HiFiGAN from models/audioldm/."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "riffusion": {
+        "note": (
+            "Loads stripped SD checkpoint in float32 on MPS. Uses Griffin-Lim spectrogram "
+            "inversion on CPU after diffusion."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "qwen": {
+        "note": (
+            "Loads MLX weights directly from models/qwen/ into unified memory. First run warms "
+            "up Metal kernels (cached in memory for TTL)."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "chatterbox": {
+        "note": (
+            "Loads MLX weights + s3_tokenizer from models/chatterbox/. First run warms up "
+            "Metal kernels."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "kokoro": {
+        "note": (
+            "Loads ONNX model + voices locally from models/kokoro/. Runs on CPU/ONNX with "
+            "no extra downloads."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "piper": {
+        "note": (
+            "Loads ONNX voice locally from models/piper/. Runs fast on CPU with no extra "
+            "downloads."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "cosyvoice": {
+        "note": "Loads weights from models/cosyvoice/. First run initializes runtime kernels.",
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "fish_speech": {
+        "note": "Loads weights from models/fish_speech/. First run initializes runtime kernels.",
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "whisper_mlx": {
+        "note": "Loads MLX Whisper weights from models/whisper/ and warms up Metal kernels.",
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "faster_whisper": {
+        "note": (
+            "Loads CTranslate2 model from models/faster-whisper/ (or HuggingFace cache if "
+            "not local)."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+}
+
+
+def _resolve_model_cache_targets(entry: dict) -> list[str]:
+    meta = _ENGINE_RUNTIME_NOTES.get(entry.get("engine", ""), {})
+    safe: list[str] = []
+    for name in meta.get("cache_dirs") or []:
+        candidate = os.path.realpath(os.path.join(_HF_CACHE_ROOT, name))
+        if (
+            candidate != _HF_CACHE_ROOT
+            and candidate.startswith(_HF_CACHE_ROOT + os.sep)
+            and os.path.exists(candidate)
+        ):
+            safe.append(candidate)
+    return safe
+
+
+def _attach_disk_size(entry: dict) -> dict:
+    meta = _ENGINE_RUNTIME_NOTES.get(entry.get("engine", ""), {})
+    entry["first_run_note"] = meta.get("note", "")
+    entry["cache_shared"] = bool(meta.get("cache_shared", False))
+    if not entry.get("available"):
+        entry["disk_bytes"] = 0
+        entry["remove_targets"] = []
+        return entry
+    targets = _resolve_model_remove_targets(entry)
+    remove_targets: list[dict] = []
+    total_bytes = 0
+    for p in targets:
+        if os.path.exists(p):
+            sz = _get_path_size_bytes(p)
+            total_bytes += sz
+            remove_targets.append(
+                {
+                    "path": os.path.relpath(p, os.getcwd()),
+                    "size_bytes": sz,
+                    "size": _format_size(sz),
+                    "is_cache": False,
+                    "shared": False,
+                }
+            )
+    for cp in _resolve_model_cache_targets(entry):
+        sz = _get_path_size_bytes(cp)
+        display = cp.replace(os.path.expanduser("~"), "~", 1)
+        remove_targets.append(
+            {
+                "path": display,
+                "size_bytes": sz,
+                "size": _format_size(sz),
+                "is_cache": True,
+                "shared": bool(meta.get("cache_shared", False)),
+            }
+        )
+    entry["disk_bytes"] = total_bytes
+    entry["remove_targets"] = remove_targets
+    if total_bytes > 0:
+        entry["size"] = _format_size(total_bytes)
+    return entry
+
+
+_download_jobs: dict[str, dict] = {}
+_download_jobs_lock = threading.Lock()
+
+
+def _find_model_entry(model_id: str) -> dict | None:
+    manifest = _build_manifest(available_only=False)
+    entry = manifest.get(model_id)
+    if entry:
+        return entry
+    for eng in STT_ENGINES:
+        for m in eng.list_models():
+            if m.get("id") == model_id:
+                return m
+    return None
+
+
+def _run_model_download_job(model_id: str, commands: list[str]) -> None:
+    import re
+    import shlex
+    import sys
+
+    models_root = os.path.realpath(os.path.join(os.getcwd(), "models"))
+
+    def _set_job(status: str, message: str = "", error: str = "") -> None:
+        with _download_jobs_lock:
+            _download_jobs[model_id] = {
+                "model": model_id,
+                "status": status,
+                "message": message,
+                "error": error,
+                "updated_at": time.time(),
+            }
+
+    try:
+        for raw_cmd in commands:
+            cmd = raw_cmd.split("  #")[0].strip()
+            if not cmd:
+                continue
+
+            m_hf = re.match(r"^hf\s+download\s+(\S+)\s+--local-dir\s+(\S+)(.*)$", cmd)
+            if m_hf:
+                repo_id = m_hf.group(1)
+                local_dir = os.path.realpath(os.path.join(os.getcwd(), m_hf.group(2)))
+                if local_dir == models_root or not local_dir.startswith(models_root + os.sep):
+                    raise RuntimeError(f"Unsafe target directory: {m_hf.group(2)}")
+                extra_tokens = shlex.split(m_hf.group(3)) if m_hf.group(3).strip() else []
+                allow_patterns = []
+                i = 0
+                while i < len(extra_tokens):
+                    if extra_tokens[i] == "--include" and i + 1 < len(extra_tokens):
+                        allow_patterns.append(extra_tokens[i + 1])
+                        i += 2
+                    else:
+                        i += 1
+                os.makedirs(local_dir, exist_ok=True)
+                _set_job("downloading", message=f"Downloading {repo_id}...")
+                from huggingface_hub import snapshot_download
+
+                kwargs: dict = {
+                    "repo_id": repo_id,
+                    "local_dir": local_dir,
+                }
+                if allow_patterns:
+                    kwargs["allow_patterns"] = allow_patterns
+                snapshot_download(**kwargs)
+                continue
+
+            m_curl = re.match(r"^curl\s+-LO\s+(\S+)\s+--output-dir\s+(\S+)$", cmd)
+            if m_curl:
+                url = m_curl.group(1)
+                out_dir = os.path.realpath(os.path.join(os.getcwd(), m_curl.group(2)))
+                if out_dir == models_root or not out_dir.startswith(models_root + os.sep):
+                    raise RuntimeError(f"Unsafe target directory: {m_curl.group(2)}")
+                os.makedirs(out_dir, exist_ok=True)
+                _set_job("downloading", message=f"Downloading {os.path.basename(url)}...")
+                subprocess.run(
+                    ["curl", "-fL", "-O", "--output-dir", out_dir, url],
+                    check=True,
+                )
+                continue
+
+            m_piper = re.match(
+                r"^python\s+-m\s+piper\.download_voices\s+--download-dir\s+(\S+)\s+(\S+)$",
+                cmd,
+            )
+            if m_piper:
+                out_dir = os.path.realpath(os.path.join(os.getcwd(), m_piper.group(1)))
+                if out_dir == models_root or not out_dir.startswith(models_root + os.sep):
+                    raise RuntimeError(f"Unsafe target directory: {m_piper.group(1)}")
+                os.makedirs(out_dir, exist_ok=True)
+                _set_job("downloading", message=f"Downloading voice {m_piper.group(2)}...")
+                subprocess.run(
+                    [sys.executable, "-m", "piper.download_voices", "--download-dir", out_dir, m_piper.group(2)],
+                    check=True,
+                )
+                continue
+
+            raise RuntimeError(f"Unsupported command in UI download: {cmd}")
+
+        _set_job("done", message="Download complete.")
+        logger.info("model_download_done id=%s", model_id)
+    except Exception as exc:
+        logger.error("model_download_failed id=%s error=%s", model_id, exc)
+        _set_job("error", error=str(exc))
+
+
+@app.get(
+    "/v1/models/downloads",
+    summary="List active and recent model download jobs",
+    tags=["models-and-voices"],
+)
+def list_model_downloads():
+    with _download_jobs_lock:
+        return JSONResponse(content={"jobs": dict(_download_jobs)})
+
+
+@app.post(
+    "/v1/models/{model_id:path}/download",
+    summary="Start downloading a model in the background",
+    tags=["models-and-voices"],
+)
+def start_model_download(model_id: str):
+    entry = _find_model_entry(model_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found.")
+
+    install = entry.get("install") or {}
+    commands = install.get("commands") or []
+    if not commands:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No download commands available for '{model_id}'.",
+        )
+
+    for cmd in commands:
+        stripped = cmd.split("  #")[0].strip()
+        if stripped.startswith("pip install") or stripped.startswith("hf auth login"):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"'{model_id}' requires a terminal step first: {stripped}"
+                ),
+            )
+
+    with _download_jobs_lock:
+        existing = _download_jobs.get(model_id)
+        if existing and existing.get("status") == "downloading":
+            return JSONResponse(status_code=202, content=existing)
+        job = {
+            "model": model_id,
+            "status": "downloading",
+            "message": "Starting download...",
+            "error": "",
+            "updated_at": time.time(),
+        }
+        _download_jobs[model_id] = job
+
+    t = threading.Thread(target=_run_model_download_job, args=(model_id, commands), daemon=True)
+    t.start()
+    return JSONResponse(status_code=202, content=job)
+
+
 @app.get(
     "/v1/models", summary="List available models (OpenAI-compatible)", tags=["models-and-voices"]
 )
@@ -1555,21 +1909,21 @@ def list_v1_models(extras: bool = False):
             "owned_by": entry["engine"],
         }
         if extras:
-            base.update(
-                {
-                    "name": entry.get("name", eid),
-                    "engine": entry["engine"],
-                    "model": entry["model"],
-                    "mode": entry.get("mode", "speaker"),
-                    "capabilities": entry.get("capabilities", []),
-                    "description": entry.get("description", ""),
-                    "available": entry.get("available", False),
-                    "voices": entry.get("voices", {}),
-                    "languages": entry.get("languages", []),
-                    "install": entry.get("install"),
-                    "size": entry.get("size", ""),
-                }
-            )
+            info = {
+                "name": entry.get("name", eid),
+                "engine": entry["engine"],
+                "model": entry["model"],
+                "mode": entry.get("mode", "speaker"),
+                "capabilities": entry.get("capabilities", []),
+                "description": entry.get("description", ""),
+                "available": entry.get("available", False),
+                "voices": entry.get("voices", {}),
+                "languages": entry.get("languages", []),
+                "install": entry.get("install"),
+                "size": entry.get("size", ""),
+            }
+            _attach_disk_size(info)
+            base.update(info)
         data.append(base)
 
     for alias, real_model in OPENAI_MODEL_ALIASES.items():
@@ -1631,6 +1985,110 @@ def get_v1_model(model_id: str, extras: bool = False):
             }
         )
     return JSONResponse(content=result)
+
+
+def _resolve_model_remove_targets(entry: dict) -> list[str]:
+    """Derive safe filesystem paths inside models/ from a model's install commands."""
+    import glob as _glob
+    import re
+
+    models_root = os.path.realpath(os.path.join(os.getcwd(), "models"))
+    install = entry.get("install") or {}
+    commands = install.get("commands") or []
+    targets: list[str] = []
+
+    for cmd in commands:
+        m_hf = re.match(r"^\s*hf\s+download\s+\S+\s+--local-dir\s+(\S+)", cmd)
+        if m_hf:
+            targets.append(os.path.join(os.getcwd(), m_hf.group(1)))
+            continue
+        m_curl = re.match(r"^\s*curl\s+-LO\s+(\S+)\s+--output-dir\s+(\S+)", cmd)
+        if m_curl:
+            fname = os.path.basename(m_curl.group(1))
+            if fname:
+                targets.append(os.path.join(os.getcwd(), m_curl.group(2), fname))
+            continue
+        m_piper = re.match(
+            r"^\s*python\s+-m\s+piper\.download_voices\s+--download-dir\s+(\S+)\s+(\S+)",
+            cmd,
+        )
+        if m_piper:
+            pattern = os.path.join(os.getcwd(), m_piper.group(1), f"{m_piper.group(2)}.*")
+            targets.extend(_glob.glob(pattern))
+
+    if entry.get("engine") == "tangoflux":
+        flat_dir = os.path.join(models_root, "tangoflux")
+        if os.path.isfile(os.path.join(flat_dir, "tangoflux.safetensors")):
+            targets.append(flat_dir)
+
+    safe_targets: list[str] = []
+    seen: set[str] = set()
+    for t in targets:
+        real = os.path.realpath(t)
+        if real != models_root and real.startswith(models_root + os.sep) and real not in seen:
+            seen.add(real)
+            safe_targets.append(real)
+    return safe_targets
+
+
+@app.delete(
+    "/v1/models/{model_id:path}",
+    summary="Delete a downloaded model from disk",
+    tags=["models-and-voices"],
+)
+def delete_v1_model(model_id: str, include_cache: bool = False):
+    manifest = _build_manifest(available_only=False)
+    entry = manifest.get(model_id)
+    if not entry:
+        for eng in STT_ENGINES:
+            for m in eng.list_models():
+                if m.get("id") == model_id:
+                    entry = m
+                    break
+            if entry:
+                break
+    if not entry:
+        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found.")
+
+    targets = _resolve_model_remove_targets(entry)
+    cache_targets = _resolve_model_cache_targets(entry) if include_cache else []
+    if not targets and not cache_targets:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No automatic removal path available for model '{model_id}'.",
+        )
+
+    # Unload from memory before deleting files
+    try:
+        unload_models(model_id=model_id)
+    except Exception:
+        logger.exception("Failed to unload model '%s' before deletion", model_id)
+
+    deleted: list[str] = []
+    for path in targets:
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+            deleted.append(os.path.relpath(path, os.getcwd()))
+        elif os.path.isfile(path) or os.path.islink(path):
+            os.remove(path)
+            deleted.append(os.path.relpath(path, os.getcwd()))
+
+    for cpath in cache_targets:
+        if os.path.isdir(cpath):
+            shutil.rmtree(cpath)
+            deleted.append(cpath.replace(os.path.expanduser("~"), "~", 1))
+        elif os.path.isfile(cpath) or os.path.islink(cpath):
+            os.remove(cpath)
+            deleted.append(cpath.replace(os.path.expanduser("~"), "~", 1))
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Model '{model_id}' files were not found on disk.",
+        )
+
+    logger.info("model_deleted id=%s include_cache=%s paths=%s", model_id, include_cache, deleted)
+    return JSONResponse(content={"model": model_id, "deleted": deleted})
 
 
 @app.get(

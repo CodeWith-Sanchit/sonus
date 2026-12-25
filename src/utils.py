@@ -110,6 +110,15 @@ def clean_memory() -> None:
             mx.clear_cache()
         finally:
             mlx_lock.release()
+    try:
+        import torch
+
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
+        elif torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
 
 
 def scan_wav_voices(directory: str = VOICES_DIR) -> list[str]:

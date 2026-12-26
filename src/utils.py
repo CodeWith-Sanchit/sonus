@@ -5,6 +5,8 @@ import subprocess
 import threading
 import warnings
 
+from src.paths import models_dir, sfx_dir, voices_dir
+
 logging.basicConfig(
     level=logging.INFO,
     format="[%(name)s] %(message)s",
@@ -24,9 +26,9 @@ except ImportError:
 
 mlx_lock = threading.Lock()
 
-MODELS_DIR = os.path.join(os.getcwd(), "models")
-VOICES_DIR = os.path.join(os.getcwd(), "voices")
-SFX_DIR = os.path.join(os.getcwd(), "sfx")
+MODELS_DIR = models_dir()
+VOICES_DIR = voices_dir()
+SFX_DIR = sfx_dir()
 SAMPLE_RATE = 24000
 
 

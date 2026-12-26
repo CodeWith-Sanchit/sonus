@@ -24,3 +24,7 @@ venv = "venv"
 include = ["server.py", "src"]
 exclude = ["venv", "models", "outputs"]
 typeCheckingMode = "basic"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

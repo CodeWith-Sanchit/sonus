@@ -1,21 +1,21 @@
 /* ==========================================================================
-   Sonus Landing Page — Studio Reference Hardware Aesthetic
-   Matte obsidian chassis, warm paper ink, amber signal indicator, sage status
+   Sonus Landing Page — Unified with Studio Web UI Palette
+   Matches static/css/styles.css tokens with editorial typography
    ========================================================================== */
 
 :root {
-  --bg: #111110;
-  --surface: #181816;
-  --surface-elevated: #201f1c;
-  --border: #2a2824;
-  --border-strong: #3a3731;
-  --ink: #f2efe9;
-  --ink-secondary: #b5b0a5;
-  --ink-muted: #847f75;
-  --amber: #e8a23d;
-  --amber-soft: rgba(232, 162, 61, 0.14);
-  --sage: #6fa87a;
-  --sage-soft: rgba(111, 168, 122, 0.14);
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-elevated: #1c2128;
+  --border: #30363d;
+  --border-strong: #484f58;
+  --ink: #e6edf3;
+  --ink-secondary: #adbac7;
+  --ink-muted: #8b949e;
+  --amber: #58a6ff;
+  --amber-soft: rgba(88, 166, 255, 0.12);
+  --sage: #3fb950;
+  --sage-soft: rgba(63, 185, 80, 0.12);
 
   --font-display: "Instrument Serif", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -34,7 +34,7 @@
 
 html {
   scroll-behavior: smooth;
-  background: var(--bg);
+  background: #0d1117;
   color: var(--ink);
   font-family: var(--font-sans);
   line-height: 1.6;
@@ -42,7 +42,7 @@ html {
 }
 
 body {
-  background: var(--bg);
+  background: #0d1117;
   color: var(--ink);
   overflow-x: hidden;
 }
@@ -84,7 +84,7 @@ code {
   top: 0;
   padding: 0.6rem 1rem;
   background: var(--amber);
-  color: #111110;
+  color: #0d1117;
   font-weight: 600;
   z-index: 200;
 }
@@ -95,7 +95,7 @@ code {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: rgba(17, 17, 16, 0.88);
+  background: rgba(13, 17, 23, 0.88);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
@@ -158,11 +158,11 @@ code {
 
 .btn-primary {
   background: var(--ink);
-  color: #111110;
+  color: #0d1117;
 }
 .btn-primary:hover {
   background: var(--amber);
-  color: #111110;
+  color: #0d1117;
 }
 
 .btn-secondary {
@@ -221,7 +221,7 @@ code {
   height: 7px;
   border-radius: 50%;
   background: var(--amber);
-  box-shadow: 0 0 10px rgba(232, 162, 61, 0.65);
+  box-shadow: 0 0 10px rgba(88, 166, 255, 0.55);
 }
 
 .led-green {
@@ -304,7 +304,7 @@ code {
 }
 
 .waveform-wrap {
-  background: #121210;
+  background: #0b0e14;
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.65rem 0.5rem;
@@ -443,7 +443,7 @@ code {
 }
 
 .sample-row.is-playing {
-  background: linear-gradient(90deg, rgba(232, 162, 61, 0.06), transparent 65%);
+  background: linear-gradient(90deg, rgba(88, 166, 255, 0.08), transparent 65%);
 }
 
 .play-btn {
@@ -468,7 +468,7 @@ code {
 .sample-row.is-playing .play-btn {
   background: var(--amber);
   border-color: var(--amber);
-  color: #111110;
+  color: #0d1117;
 }
 
 .sample-meta-title {
@@ -520,13 +520,13 @@ code {
 }
 
 .badge-amber {
-  border-color: rgba(232, 162, 61, 0.35);
+  border-color: rgba(88, 166, 255, 0.3);
   color: var(--amber);
   background: var(--amber-soft);
 }
 
 .badge-sage {
-  border-color: rgba(111, 168, 122, 0.35);
+  border-color: rgba(63, 185, 80, 0.3);
   color: var(--sage);
   background: var(--sage-soft);
 }
@@ -564,7 +564,7 @@ code {
 
 .filter-btn.active {
   background: var(--ink);
-  color: #111110;
+  color: #0d1117;
   border-color: var(--ink);
 }
 
@@ -642,7 +642,7 @@ code {
   justify-content: space-between;
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--border);
-  background: #141412;
+  background: #0d1117;
   gap: 0.5rem;
 }
 
@@ -720,7 +720,7 @@ code {
   display: flex;
   align-items: center;
   gap: 0.85rem;
-  background: #141412;
+  background: #0d1117;
 }
 
 .chrome-dots {
@@ -770,7 +770,7 @@ code {
 }
 .gallery-tab.active {
   background: var(--ink);
-  color: #111110;
+  color: #0d1117;
   border-color: var(--ink);
 }
 
@@ -811,7 +811,7 @@ code {
 .gallery-caption {
   padding: 0.9rem 1.15rem;
   border-top: 1px solid var(--border);
-  background: #141412;
+  background: #0d1117;
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1rem;
@@ -908,7 +908,7 @@ code {
 }
 
 .arch-node-center {
-  border-color: rgba(232, 162, 61, 0.35);
+  border-color: rgba(88, 166, 255, 0.35);
 }
 
 .arch-tag {

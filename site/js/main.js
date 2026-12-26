@@ -406,7 +406,7 @@
       ctx.clearRect(0, 0, w, h);
 
       // Subtle center guide line
-      ctx.strokeStyle = "#2a2824";
+      ctx.strokeStyle = "#30363d";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, mid);
@@ -414,7 +414,7 @@
       ctx.stroke();
 
       // Secondary harmonic
-      ctx.strokeStyle = "rgba(111, 168, 122, 0.35)";
+      ctx.strokeStyle = "rgba(63, 185, 80, 0.38)";
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       for (let x = 0; x <= w; x += 2) {
@@ -427,8 +427,8 @@
       }
       ctx.stroke();
 
-      // Primary amber wave
-      ctx.strokeStyle = "#e8a23d";
+      // Primary accent wave
+      ctx.strokeStyle = "#58a6ff";
       ctx.lineWidth = 1.75;
       ctx.beginPath();
       for (let x = 0; x <= w; x += 2) {

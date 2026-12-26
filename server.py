@@ -2677,6 +2677,8 @@ app.add_route("/mcp/", route=mcp_handler, include_in_schema=False)
 app.router.lifespan_context = mcp_lifespan
 
 app.mount("/mcp-docs", DocFiles(directory="docs", html=True), name="mcp-docs")
+if os.path.isdir("site"):
+    app.mount("/site", StaticFiles(directory="site", html=True), name="site")
 app.mount("/", StaticFiles(directory="static", html=True), name="ui")
 
 

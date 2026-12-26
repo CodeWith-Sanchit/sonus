@@ -9,7 +9,7 @@ Multi-engine, offline audio hub (Speech, Music, SFX, STT) on your Mac. No cloud.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.13+-blue.svg)](.python-version)
 [![Platform](https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-black)](https://www.apple.com/mac/)
-[![Website](https://img.shields.io/badge/website-sonus.sanchitgupta.com-e8a23d)](https://sonus.sanchitgupta.com/)
+[![Website](https://img.shields.io/badge/website-sonus.sanchitgupta.com-58a6ff)](https://sonus.sanchitgupta.com/)
 Runs on [MLX](https://github.com/ml-explore/mlx) and [ONNX Runtime](https://onnxruntime.ai/) — Apple Silicon for MLX engines, **any platform** for ONNX engines (Kokoro, Piper).
 
 > **About the name:** *Sonus* is Latin for "sound" (/ˈsoː.nus/). Felt right for a project about making machines talk.

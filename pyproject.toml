@@ -1,6 +1,6 @@
 [project]
 name = "sonus-tts"
-version = "0.1.0"
+version = "0.3.0"
 description = "Sonus — Speak freely. Multi-engine offline TTS server for Apple Silicon"
 requires-python = ">=3.13"
 license = { text = "MIT" }

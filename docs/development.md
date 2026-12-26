@@ -9,7 +9,7 @@
 ## First time
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/sonus.git
+git clone https://github.com/CodeWith-Sanchit/sonus.git
 cd sonus
 
 python3.13 -m venv venv
@@ -32,6 +32,8 @@ Where to find things:
 - OpenAI-compatible Speech/Music/SFX: `http://localhost:8000/v1/audio/speech`
 - OpenAI-compatible STT: `http://localhost:8000/v1/audio/transcriptions`
 - SFX library management: `http://localhost:8000/v1/sfx`
+- MCP discovery endpoint: `http://localhost:8000/mcp` (docs: `/mcp-docs/mcp.md`)
+- Public landing page preview: `python3 -m http.server 8080 --directory site`
 
 ## Lint & typecheck
 

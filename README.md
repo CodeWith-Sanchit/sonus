@@ -69,6 +69,7 @@ More on each engine:
 - [AudioLDM](docs/engines/audioldm.md) — latent diffusion audio and SFX
 - [TangoFlux](docs/engines/tangoflux.md) — fast flow-matching text-to-audio
 - [Whisper MLX](docs/engines/whisper.md) — speech-to-text via MLX
+- [Faster-Whisper](docs/engines/faster_whisper.md) — cross-platform speech-to-text (CPU/CUDA)
 - [API Reference](docs/api.md) — full endpoint docs
 
 ---

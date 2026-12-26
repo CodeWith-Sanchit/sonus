@@ -24,7 +24,7 @@
 | **AudioLDM** | Diffusers (PyTorch) | [Latent diffusion audio and SFX](engines/audioldm.md) |
 | **TangoFlux** | Diffusers (PyTorch) | [Fast flow-matching text-to-audio](engines/tangoflux.md) |
 | **Whisper MLX** | MLX (Apple Silicon) | [Speech-to-text, 5 model sizes](engines/whisper.md) |
-| **Faster-Whisper** | CTranslate2 | Cross-platform STT for CPU and CUDA |
+| **Faster-Whisper** | CTranslate2 | [Cross-platform STT for CPU and CUDA](engines/faster_whisper.md) |
 
 ## Speech to Text
 

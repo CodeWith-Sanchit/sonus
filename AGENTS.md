@@ -15,7 +15,9 @@ src/
     qwen.py / chatterbox.py # MLX-based engines (Apple Silicon)
     kokoro.py / piper.py    # ONNX-based engines
     __init__.py             # Imports all engine modules
+  stt/                      # STT engines (whisper_mlx.py, faster_whisper.py)
 static/                     # Web UI (vanilla JS, no build)
+site/                       # Public landing page (GitHub Pages, sonus.sanchitgupta.com)
 docs/                       # API reference + per-engine docs
 notebooks/                  # Quickstart notebooks (Colab, Kaggle, SageMaker)
 ```
@@ -44,6 +46,10 @@ Create `src/engines/<name>.py` implementing `TTSEngine` (5 methods: `claims`, `l
 ## Notebooks
 
 Quickstart notebooks in `notebooks/` mirror the onboarding flow. When adding/renaming engines, models, dependencies, or endpoints, keep the notebooks in sync — update model lists, install commands, API calls, and UI references.
+
+## Keeping Docs & Site in Sync
+
+When adding/renaming engines, models, endpoints, or major UI features, update `README.md`, `docs/index.md`, `docs/engines/<name>.md`, `CONTRIBUTING.md`, `CHANGELOG.md` (`Unreleased`), and `site/js/main.js` in the same change.
 
 ## Dependencies
 

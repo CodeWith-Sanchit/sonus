@@ -17,7 +17,7 @@
     { name: "AudioLDM", category: "gen", platform: "cross", runtime: "Diffusers", platformLabel: "Cross-platform", desc: "Latent diffusion audio generator for ambient textures and SFX.", doc: "audioldm.md" },
     { name: "TangoFlux", category: "gen", platform: "cross", runtime: "Diffusers", platformLabel: "Cross-platform", desc: "Fast text-to-audio flow matching for crisp sound effects.", doc: "tangoflux.md" },
     { name: "Whisper MLX", category: "stt", platform: "mlx", runtime: "MLX", platformLabel: "Apple Silicon", desc: "Local speech-to-text transcription across 5 model sizes.", doc: "whisper.md" },
-    { name: "Faster-Whisper", category: "stt", platform: "cross", runtime: "CTranslate2", platformLabel: "Cross-platform", desc: "Cross-platform speech-to-text engine for CPU and CUDA.", doc: null }
+    { name: "Faster-Whisper", category: "stt", platform: "cross", runtime: "CTranslate2", platformLabel: "Cross-platform", desc: "Cross-platform speech-to-text engine for CPU and CUDA.", doc: "faster_whisper.md" }
   ];
 
   // ---------------------------------------------------------------------------

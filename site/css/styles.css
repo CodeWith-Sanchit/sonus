@@ -6,23 +6,29 @@
 :root {
   --bg: #0d1117;
   --surface: #161b22;
-  --surface-elevated: #1c2128;
+  --surface-elevated: #1c222b;
   --border: #30363d;
-  --border-strong: #484f58;
+  --border-strong: #424a54;
   --ink: #e6edf3;
-  --ink-secondary: #adbac7;
-  --ink-muted: #8b949e;
+  --ink-secondary: #8b949e;
+  --ink-muted: #768390;
   --amber: #58a6ff;
+  --amber-hover: #79c0ff;
   --amber-soft: rgba(88, 166, 255, 0.12);
   --sage: #3fb950;
   --sage-soft: rgba(63, 185, 80, 0.12);
+  --code-bg: #010409;
+  --grad: linear-gradient(135deg, #58a6ff 0%, #79c0ff 100%);
+  --card-shadow: 0 20px 50px rgba(1, 4, 9, 0.45);
+  --hero-glow-a: rgba(88, 166, 255, 0.08);
+  --hero-glow-b: rgba(63, 185, 80, 0.06);
 
   --font-display: "Instrument Serif", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Avenir Next", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --max-w: 1160px;
-  --radius: 10px;
+  --radius: 8px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -188,16 +194,21 @@ code {
 
 .btn-text {
   padding-inline: 0.4rem;
-  color: var(--ink-secondary);
+  color: var(--amber);
   font-weight: 500;
 }
 .btn-text:hover {
-  color: var(--amber);
+  color: var(--amber-hover);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 /* ---- Hero ---- */
 .hero {
   padding: clamp(3.5rem, 8vw, 6.5rem) 0 clamp(3rem, 6vw, 5rem);
+  background:
+    radial-gradient(60% 55% at 78% 20%, var(--hero-glow-a), transparent 65%),
+    radial-gradient(45% 45% at 88% 75%, var(--hero-glow-b), transparent 65%);
 }
 
 .hero-grid {
@@ -211,17 +222,21 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   color: var(--ink-secondary);
-  margin-bottom: 1.35rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  margin-bottom: 1.5rem;
 }
 
 .led-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 10px rgba(88, 166, 255, 0.55);
+  background: var(--sage);
+  box-shadow: 0 0 8px rgba(63, 185, 80, 0.65);
 }
 
 .led-green {
@@ -245,7 +260,10 @@ code {
 
 .hero-title em {
   font-style: italic;
-  color: var(--amber);
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .hero-lead {
@@ -288,6 +306,7 @@ code {
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
+  box-shadow: var(--card-shadow);
 }
 
 .deck-top,
@@ -304,7 +323,7 @@ code {
 }
 
 .waveform-wrap {
-  background: #0b0e14;
+  background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.65rem 0.5rem;
@@ -694,6 +713,7 @@ code {
   font-size: 0.8rem;
   line-height: 1.65;
   color: var(--ink);
+  background: var(--code-bg);
 }
 
 .console-pre code,
@@ -996,6 +1016,48 @@ code {
 }
 .notebook-link:hover .mono {
   color: var(--amber);
+}
+
+/* ---- Built With Credits Strip ---- */
+.section-compact {
+  padding: 2.25rem 0;
+}
+
+.credits-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.credits-label {
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+  padding-top: 0.25rem;
+}
+
+.credits-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.credits-links a {
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+.credits-links a:hover {
+  color: var(--amber);
+  border-bottom-color: var(--amber);
+}
+
+@media (max-width: 720px) {
+  .credits-row {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
 }
 
 /* ---- Footer ---- */

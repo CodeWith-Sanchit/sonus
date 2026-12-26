@@ -9,6 +9,7 @@ Multi-engine, offline audio hub (Speech, Music, SFX, STT) on your Mac. No cloud.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.13+-blue.svg)](.python-version)
 [![Platform](https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-black)](https://www.apple.com/mac/)
+[![Website](https://img.shields.io/badge/website-sonus.sanchitgupta.com-e8a23d)](https://sonus.sanchitgupta.com/)
 Runs on [MLX](https://github.com/ml-explore/mlx) and [ONNX Runtime](https://onnxruntime.ai/) — Apple Silicon for MLX engines, **any platform** for ONNX engines (Kokoro, Piper).
 
 > **About the name:** *Sonus* is Latin for "sound" (/ˈsoː.nus/). Felt right for a project about making machines talk.
@@ -31,9 +32,9 @@ Think of it as a **local audio hub** — TTS via Qwen3, Kokoro, Piper, Chatterbo
 
 No Mac? No problem. Kokoro and Piper (ONNX engines) work on any platform. Click a badge to open a pre-configured notebook — it installs everything, downloads models, starts the server, and gives you a public URL.
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guptasanchit90/sonus/blob/main/notebooks/colab_quickstart.ipynb)
-[![Open In Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/kernels/welcome?src=https://raw.githubusercontent.com/guptasanchit90/sonus/main/notebooks/kaggle_quickstart.ipynb)
-[![Open In SageMaker Studio Lab](https://img.shields.io/badge/Open%20in-SageMaker%20Studio%20Lab-important?logo=amazon-aws)](https://studiolab.sagemaker.aws/import/github/guptasanchit90/sonus/blob/main/notebooks/sagemaker_quickstart.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CodeWith-Sanchit/sonus/blob/main/notebooks/colab_quickstart.ipynb)
+[![Open In Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/kernels/welcome?src=https://raw.githubusercontent.com/CodeWith-Sanchit/sonus/main/notebooks/kaggle_quickstart.ipynb)
+[![Open In SageMaker Studio Lab](https://img.shields.io/badge/Open%20in-SageMaker%20Studio%20Lab-important?logo=amazon-aws)](https://studiolab.sagemaker.aws/import/github/CodeWith-Sanchit/sonus/blob/main/notebooks/sagemaker_quickstart.ipynb)
 
 ---
 
@@ -50,7 +51,10 @@ No Mac? No problem. Kokoro and Piper (ONNX engines) work on any platform. Click 
 | **MusicGen / AudioGen** | MLX | Music / SFX | Text-to-music & text-to-sfx on GPU. 🍎 Apple Silicon only. |
 | **Riffusion** | Diffusers (PyTorch) | Music | Fast text-to-music via spectrogram diffusion. ✅ Cross-platform. |
 | **Stable Audio Open** | Diffusers (PyTorch) | Music / SFX | High-quality stereo audio, up to 47 seconds. ✅ Cross-platform. |
+| **AudioLDM** | Diffusers (PyTorch) | Music / SFX | Latent diffusion audio generator for textures and SFX. ✅ Cross-platform. |
+| **TangoFlux** | Diffusers (PyTorch) | Music / SFX | Fast flow-matching text-to-audio at 44.1 kHz. ✅ Cross-platform. |
 | **Whisper MLX** | MLX | STT | Speech-to-text. Transcribe anything. 🍎 Apple Silicon only. |
+| **Faster-Whisper** | CTranslate2 | STT | Cross-platform speech-to-text for CPU & CUDA. ✅ Cross-platform. |
 
 More on each engine:
 - [Qwen3](docs/engines/qwen.md) — custom voice, voice design, voice cloning
@@ -62,6 +66,8 @@ More on each engine:
 - [MusicGen / AudioGen](docs/engines/musicgen.md) — text-to-music and text-to-sfx
 - [Riffusion](docs/engines/riffusion.md) — text-to-music via diffusion
 - [Stable Audio Open](docs/engines/stable_audio.md) — stereo music and SFX generation
+- [AudioLDM](docs/engines/audioldm.md) — latent diffusion audio and SFX
+- [TangoFlux](docs/engines/tangoflux.md) — fast flow-matching text-to-audio
 - [Whisper MLX](docs/engines/whisper.md) — speech-to-text via MLX
 - [API Reference](docs/api.md) — full endpoint docs
 
@@ -81,7 +87,7 @@ More on each engine:
 ## Get started in 30 seconds
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/sonus.git
+git clone https://github.com/CodeWith-Sanchit/sonus.git
 cd sonus
 
 python3 -m venv venv

@@ -1,6 +1,6 @@
 # Sonus Docs — Multi-Modal Local Audio Hub
 
-[← Back to README](../README.md)
+[← Back to README](../README.md) · [Public Site](https://sonus.sanchitgupta.com/)
 
 ---
 
@@ -21,7 +21,10 @@
 | **MusicGen / AudioGen** | MLX (Apple Silicon) | [Text-to-music & text-to-sfx](engines/musicgen.md) |
 | **Riffusion** | Diffusers (PyTorch) | [Fast text-to-music via spectrogram diffusion](engines/riffusion.md) |
 | **Stable Audio Open** | Diffusers (PyTorch) | [High-quality stereo audio, up to 47 s](engines/stable_audio.md) |
+| **AudioLDM** | Diffusers (PyTorch) | [Latent diffusion audio and SFX](engines/audioldm.md) |
+| **TangoFlux** | Diffusers (PyTorch) | [Fast flow-matching text-to-audio](engines/tangoflux.md) |
 | **Whisper MLX** | MLX (Apple Silicon) | [Speech-to-text, 5 model sizes](engines/whisper.md) |
+| **Faster-Whisper** | CTranslate2 | Cross-platform STT for CPU and CUDA |
 
 ## Speech to Text
 
@@ -51,5 +54,4 @@
 | `GET /v1/stt/models` | Available STT models |
 | `GET /v1/sfx` | List all sound effects in the library |
 | `POST /sfx` | Upload a sound effect file |
-| `../mcp-docs/mcp.md` | MCP (Model Context Protocol) — [docs](mcp.md) |
-| `POST /mcp` | MCP streamable HTTP endpoint |
+| `POST /mcp` | MCP streamable HTTP endpoint ([docs](mcp.md)) |

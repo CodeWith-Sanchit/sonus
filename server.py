@@ -697,7 +697,8 @@ async def _transcribe_voice(path: str, name: str):
         try:
             if not models:
                 models = [m["model"] for m in stt.list_models()]
-            result = await asyncio.to_thread(stt.transcribe, path, models[0], None, 0.0)
+            async with _tts_semaphore:
+                result = await asyncio.to_thread(stt.transcribe, path, models[0], None, 0.0)
             transcript = (result.get("text") or "").strip()
             if transcript:
                 txt_path = os.path.splitext(path)[0] + ".txt"
@@ -1474,9 +1475,10 @@ async def transcribe_audio(
         with open(tmp_path, "wb") as f:
             f.write(content)
 
-        result = await asyncio.to_thread(
-            stt_engine.transcribe, tmp_path, model, language, temperature
-        )
+        async with _tts_semaphore:
+            result = await asyncio.to_thread(
+                stt_engine.transcribe, tmp_path, model, language, temperature
+            )
 
         save_output = (
             request.headers.get("x-save-output", "false").lower() == "true" if request else False
@@ -2395,90 +2397,94 @@ async def openai_speech(req: OpenAIRequest, request: Request):
     try:
         async with _tts_semaphore:
             t0 = time.time()
-        generated_paths: dict[int, str] = {}
-        async_overlays: dict[int, tuple[str, float]] = {}
+            generated_paths: dict[int, str] = {}
+            async_overlays: dict[int, tuple[str, float]] = {}
 
-        # 1. Generate text segments
-        total_text_segs = sum(1 for s in segments if isinstance(s, TextSegment))
-        text_seg_count = 0
-        for idx, seg in enumerate(segments):
-            if isinstance(seg, TextSegment):
-                text_seg_count += 1
-                seg_req = prepare_segment_request(request_dict, seg, caps, manifest)
-                seg_req["segment"] = f"{text_seg_count}/{total_text_segs}"
-                seg_dir = os.path.join(tmp_dir, f"seg_{idx}")
-                os.makedirs(seg_dir, exist_ok=True)
-                seg_wav = await asyncio.to_thread(engine.generate, seg_req, seg_dir)
-                generated_paths[idx] = seg_wav
-
-        # 2. Determine sample rate of generated segments
-        sample_rate = 24000
-        for path in generated_paths.values():
-            if os.path.exists(path):
-                try:
-                    import soundfile as sf
-
-                    _, info_sr = sf.read(path, frames=1)
-                    sample_rate = info_sr
-                    break
-                except Exception:
-                    pass
-
-        # 3. Process silence segments and audio segments
-        for idx, seg in enumerate(segments):
-            if isinstance(seg, SilenceSegment):
-                silence_path = os.path.join(tmp_dir, f"silence_{idx}.wav")
-                generate_silence(seg.duration, sample_rate, silence_path)
-                generated_paths[idx] = silence_path
-
-            elif isinstance(seg, AudioSegment):
-                is_url = seg.src.startswith("http://") or seg.src.startswith("https://")
-                audio_file_path = None
-
-                if is_url:
-                    download_path = os.path.join(tmp_dir, f"download_{idx}")
-                    success = await asyncio.to_thread(download_audio_url, seg.src, download_path)
-                    if success and os.path.exists(download_path):
-                        audio_file_path = download_path
-                else:
-                    resolved_local = seg.src
-                    if not os.path.isabs(resolved_local):
-                        sfx_path = os.path.join(SFX_DIR, seg.src)
-                        if os.path.exists(sfx_path):
-                            resolved_local = sfx_path
-                        else:
-                            resolved_local = os.path.join(os.getcwd(), seg.src)
-                    if os.path.exists(resolved_local):
-                        audio_file_path = resolved_local
-
-                conversion_success = False
-                if audio_file_path:
-                    dest_wav = os.path.join(tmp_dir, f"audio_seg_{idx}.wav")
-                    conversion_success = await asyncio.to_thread(
-                        convert_to_wav_matching, audio_file_path, dest_wav, sample_rate
-                    )
-
-                if seg.async_play and conversion_success and os.path.exists(dest_wav):
-                    async_overlays[idx] = (dest_wav, seg.volume)
-                elif conversion_success and os.path.exists(dest_wav):
-                    generated_paths[idx] = dest_wav
-                elif seg.fallback_text:
-                    fallback_seg = TextSegment(
-                        seg.fallback_text, seg.voice, seg.speed, seg.temperature
-                    )
-                    seg_req = prepare_segment_request(request_dict, fallback_seg, caps, manifest)
-                    seg_dir = os.path.join(tmp_dir, f"fallback_{idx}")
+            # 1. Generate text segments
+            total_text_segs = sum(1 for s in segments if isinstance(s, TextSegment))
+            text_seg_count = 0
+            for idx, seg in enumerate(segments):
+                if isinstance(seg, TextSegment):
+                    text_seg_count += 1
+                    seg_req = prepare_segment_request(request_dict, seg, caps, manifest)
+                    seg_req["segment"] = f"{text_seg_count}/{total_text_segs}"
+                    seg_dir = os.path.join(tmp_dir, f"seg_{idx}")
                     os.makedirs(seg_dir, exist_ok=True)
                     seg_wav = await asyncio.to_thread(engine.generate, seg_req, seg_dir)
                     generated_paths[idx] = seg_wav
-                else:
-                    raise HTTPException(
-                        status_code=500,
-                        detail=(
-                            f"Failed to process SSML audio source '{seg.src}' "
-                            "and no fallback text was provided."
-                        ),
-                    )
+
+            # 2. Determine sample rate of generated segments
+            sample_rate = 24000
+            for path in generated_paths.values():
+                if os.path.exists(path):
+                    try:
+                        import soundfile as sf
+
+                        _, info_sr = sf.read(path, frames=1)
+                        sample_rate = info_sr
+                        break
+                    except Exception:
+                        pass
+
+            # 3. Process silence segments and audio segments
+            for idx, seg in enumerate(segments):
+                if isinstance(seg, SilenceSegment):
+                    silence_path = os.path.join(tmp_dir, f"silence_{idx}.wav")
+                    generate_silence(seg.duration, sample_rate, silence_path)
+                    generated_paths[idx] = silence_path
+
+                elif isinstance(seg, AudioSegment):
+                    is_url = seg.src.startswith("http://") or seg.src.startswith("https://")
+                    audio_file_path = None
+
+                    if is_url:
+                        download_path = os.path.join(tmp_dir, f"download_{idx}")
+                        success = await asyncio.to_thread(
+                            download_audio_url, seg.src, download_path
+                        )
+                        if success and os.path.exists(download_path):
+                            audio_file_path = download_path
+                    else:
+                        resolved_local = seg.src
+                        if not os.path.isabs(resolved_local):
+                            sfx_path = os.path.join(SFX_DIR, seg.src)
+                            if os.path.exists(sfx_path):
+                                resolved_local = sfx_path
+                            else:
+                                resolved_local = os.path.join(os.getcwd(), seg.src)
+                        if os.path.exists(resolved_local):
+                            audio_file_path = resolved_local
+
+                    conversion_success = False
+                    if audio_file_path:
+                        dest_wav = os.path.join(tmp_dir, f"audio_seg_{idx}.wav")
+                        conversion_success = await asyncio.to_thread(
+                            convert_to_wav_matching, audio_file_path, dest_wav, sample_rate
+                        )
+
+                    if seg.async_play and conversion_success and os.path.exists(dest_wav):
+                        async_overlays[idx] = (dest_wav, seg.volume)
+                    elif conversion_success and os.path.exists(dest_wav):
+                        generated_paths[idx] = dest_wav
+                    elif seg.fallback_text:
+                        fallback_seg = TextSegment(
+                            seg.fallback_text, seg.voice, seg.speed, seg.temperature
+                        )
+                        seg_req = prepare_segment_request(
+                            request_dict, fallback_seg, caps, manifest
+                        )
+                        seg_dir = os.path.join(tmp_dir, f"fallback_{idx}")
+                        os.makedirs(seg_dir, exist_ok=True)
+                        seg_wav = await asyncio.to_thread(engine.generate, seg_req, seg_dir)
+                        generated_paths[idx] = seg_wav
+                    else:
+                        raise HTTPException(
+                            status_code=500,
+                            detail=(
+                                f"Failed to process SSML audio source '{seg.src}' "
+                                "and no fallback text was provided."
+                            ),
+                        )
 
         # 4. Merge all sync segment files
         sorted_indices = sorted(generated_paths.keys())

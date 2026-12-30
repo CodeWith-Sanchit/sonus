@@ -2,6 +2,36 @@
   const REPO_DOCS = "https://github.com/CodeWith-Sanchit/sonus/blob/main/docs/engines/";
 
   // ---------------------------------------------------------------------------
+  // Theme Toggle (synced with Visus: dark / paper)
+  // ---------------------------------------------------------------------------
+  const rootEl = document.documentElement;
+  const themeToggle = document.getElementById("theme-toggle");
+  const savedTheme = (() => {
+    try { return localStorage.getItem("sonus-theme"); } catch { return null; }
+  })();
+  if (savedTheme === "paper" || savedTheme === "dark") {
+    rootEl.setAttribute("data-theme", savedTheme);
+  }
+
+  function syncThemeLabel() {
+    if (!themeToggle) return;
+    const isDark = rootEl.getAttribute("data-theme") !== "paper";
+    const label = isDark ? "Switch to light theme" : "Switch to dark theme";
+    themeToggle.setAttribute("aria-label", label);
+    themeToggle.setAttribute("title", label);
+  }
+  syncThemeLabel();
+
+  if (themeToggle) {
+    themeToggle.addEventListener("click", () => {
+      const next = rootEl.getAttribute("data-theme") === "paper" ? "dark" : "paper";
+      rootEl.setAttribute("data-theme", next);
+      try { localStorage.setItem("sonus-theme", next); } catch {}
+      syncThemeLabel();
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // Mobile Navigation Menu
   // ---------------------------------------------------------------------------
   const navToggle = document.getElementById("nav-toggle");
@@ -422,13 +452,19 @@
     let t = 0;
 
     function draw() {
+      const styles = getComputedStyle(rootEl);
+      const accent = styles.getPropertyValue("--cyan").trim() || "#58a6ff";
+      const okColor = styles.getPropertyValue("--ok").trim() || "#3fb950";
+      const isPaper = rootEl.getAttribute("data-theme") === "paper";
+      const secondary = isPaper ? "#d29922" : okColor;
+
       const w = canvas.width;
       const h = canvas.height;
       const mid = h / 2;
       ctx.clearRect(0, 0, w, h);
 
       // Subtle center guide line
-      ctx.strokeStyle = "#30363d";
+      ctx.strokeStyle = isPaper ? "rgba(244, 240, 232, 0.16)" : "#30363d";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, mid);
@@ -436,7 +472,8 @@
       ctx.stroke();
 
       // Secondary harmonic
-      ctx.strokeStyle = "rgba(63, 185, 80, 0.38)";
+      ctx.strokeStyle = secondary;
+      ctx.globalAlpha = 0.42;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       for (let x = 0; x <= w; x += 2) {
@@ -448,9 +485,10 @@
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
+      ctx.globalAlpha = 1;
 
       // Primary accent wave
-      ctx.strokeStyle = "#58a6ff";
+      ctx.strokeStyle = accent;
       ctx.lineWidth = 1.75;
       ctx.beginPath();
       for (let x = 0; x <= w; x += 2) {

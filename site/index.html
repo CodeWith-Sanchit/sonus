@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -45,12 +45,21 @@
         <a href="#quickstart">Start</a>
       </nav>
       <div class="header-actions">
-        <a href="https://github.com/CodeWith-Sanchit/sonus" class="btn btn-ghost" target="_blank" rel="noopener">
+        <button id="theme-toggle" class="btn btn-ghost icon-btn" type="button" aria-label="Switch to light theme" title="Switch Dark / Paper theme">
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+        <a href="https://github.com/CodeWith-Sanchit/sonus" class="btn btn-ghost header-github" target="_blank" rel="noopener">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
-          GitHub
+          <span class="github-label">GitHub</span>
         </a>
-        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="primary-nav">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <button class="btn btn-ghost icon-btn mobile-menu-btn" id="nav-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="primary-nav">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <line x1="3" y1="6" x2="21" y2="6" />
             <line x1="3" y1="12" x2="21" y2="12" />
             <line x1="3" y1="18" x2="21" y2="18" />
@@ -367,57 +376,44 @@ curl -X POST http://localhost:8000/v1/audio/speech \
         </div>
       </div>
     </section>
-    <!-- Built With / Technologies -->
-    <section id="credits" class="section border-top section-compact">
-      <div class="container">
-        <div class="credits-row">
-          <span class="mono credits-label">BUILT WITH</span>
-          <div class="credits-links">
-            <a href="https://fastapi.tiangolo.com" target="_blank" rel="noopener">FastAPI</a>
-            <a href="https://www.uvicorn.org" target="_blank" rel="noopener">Uvicorn</a>
-            <a href="https://github.com/ml-explore/mlx" target="_blank" rel="noopener">MLX</a>
-            <a href="https://github.com/Blaizzy/mlx-audio" target="_blank" rel="noopener">mlx-audio</a>
-            <a href="https://onnxruntime.ai/" target="_blank" rel="noopener">ONNX Runtime</a>
-            <a href="https://pytorch.org" target="_blank" rel="noopener">PyTorch</a>
-            <a href="https://github.com/huggingface/diffusers" target="_blank" rel="noopener">Diffusers</a>
-            <a href="https://github.com/QwenLM/Qwen3-TTS" target="_blank" rel="noopener">Qwen3-TTS</a>
-            <a href="https://github.com/thewh1teagle/kokoro-onnx" target="_blank" rel="noopener">Kokoro</a>
-            <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">Piper</a>
-            <a href="https://huggingface.co/mlx-community/Chatterbox-Turbo-TTS-fp16" target="_blank" rel="noopener">Chatterbox Turbo</a>
-            <a href="https://github.com/FunAudioLLM/CosyVoice" target="_blank" rel="noopener">CosyVoice</a>
-            <a href="https://github.com/fishaudio/fish-speech" target="_blank" rel="noopener">Fish Speech</a>
-            <a href="https://github.com/theashishmaurya/mlx-audiocraft" target="_blank" rel="noopener">mlx-audiocraft</a>
-            <a href="https://github.com/declare-lab/TangoFlux" target="_blank" rel="noopener">TangoFlux</a>
-            <a href="https://github.com/ml-explore/mlx-whisper" target="_blank" rel="noopener">mlx-whisper</a>
-            <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank" rel="noopener">Faster-Whisper</a>
-            <a href="https://github.com/openai/whisper" target="_blank" rel="noopener">Whisper</a>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <!-- Footer -->
   <footer class="site-footer border-top">
     <div class="container">
+      <div class="stack-row">
+        <span class="mono stack-label">BUILT WITH</span>
+        <div class="stack-links mono">
+          <a href="https://fastapi.tiangolo.com" target="_blank" rel="noopener">FastAPI ↗</a>
+          <a href="https://www.uvicorn.org" target="_blank" rel="noopener">Uvicorn ↗</a>
+          <a href="https://github.com/ml-explore/mlx" target="_blank" rel="noopener">MLX ↗</a>
+          <a href="https://github.com/Blaizzy/mlx-audio" target="_blank" rel="noopener">mlx-audio ↗</a>
+          <a href="https://onnxruntime.ai/" target="_blank" rel="noopener">ONNX Runtime ↗</a>
+          <a href="https://pytorch.org" target="_blank" rel="noopener">PyTorch ↗</a>
+          <a href="https://github.com/huggingface/diffusers" target="_blank" rel="noopener">Diffusers ↗</a>
+          <a href="https://github.com/QwenLM/Qwen3-TTS" target="_blank" rel="noopener">Qwen3-TTS ↗</a>
+          <a href="https://github.com/thewh1teagle/kokoro-onnx" target="_blank" rel="noopener">Kokoro ↗</a>
+          <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">Piper ↗</a>
+          <a href="https://huggingface.co/mlx-community/Chatterbox-Turbo-TTS-fp16" target="_blank" rel="noopener">Chatterbox Turbo ↗</a>
+          <a href="https://github.com/FunAudioLLM/CosyVoice" target="_blank" rel="noopener">CosyVoice ↗</a>
+          <a href="https://github.com/fishaudio/fish-speech" target="_blank" rel="noopener">Fish Speech ↗</a>
+          <a href="https://github.com/theashishmaurya/mlx-audiocraft" target="_blank" rel="noopener">mlx-audiocraft ↗</a>
+          <a href="https://github.com/declare-lab/TangoFlux" target="_blank" rel="noopener">TangoFlux ↗</a>
+          <a href="https://github.com/ml-explore/mlx-whisper" target="_blank" rel="noopener">mlx-whisper ↗</a>
+          <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank" rel="noopener">Faster-Whisper ↗</a>
+          <a href="https://github.com/openai/whisper" target="_blank" rel="noopener">Whisper ↗</a>
+        </div>
+      </div>
       <div class="disclaimer">
-        <span class="mono disclaimer-label">RESPONSIBLE USE</span>
+        <span class="mono disclaimer-label">MODEL LICENSES &amp; RESPONSIBLE USE</span>
         <p>
-          Sonus can synthesize realistic speech and clone voices. Do not impersonate people without explicit consent
-          or create deceptive, fraudulent, or misleading audio. The authors assume zero liability for misuse.
+          Model weights are downloaded separately and carry their own licenses — check each engine’s terms before commercial use. Sonus can synthesize realistic speech and clone voices; do not impersonate people without explicit consent or create deceptive, fraudulent, or misleading audio. The authors assume zero liability for misuse.
         </p>
       </div>
       <div class="footer-bottom">
         <div class="footer-brand">
-          <img src="assets/logo-sm.jpg" alt="" width="20" height="20" class="brand-logo" />
+          <img src="assets/logo-sm.jpg" alt="" width="20" height="20" class="brand-logo" loading="lazy" />
           <span><strong>Sonus</strong> — Independent open-source project by <a href="https://sanchitgupta.com" target="_blank" rel="noopener">Sanchit Gupta</a> · <a href="https://github.com/CodeWith-Sanchit/sonus/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a></span>
-        </div>
-        <div class="footer-links mono">
-          <a href="https://github.com/CodeWith-Sanchit/sonus" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://github.com/CodeWith-Sanchit/sonus/blob/main/docs/index.md" target="_blank" rel="noopener">Docs</a>
-          <a href="https://github.com/CodeWith-Sanchit/sonus/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
-          <a href="https://github.com/CodeWith-Sanchit/sonus/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
-          <a href="https://github.com/CodeWith-Sanchit/sonus/issues" target="_blank" rel="noopener">Issues</a>
         </div>
       </div>
     </div>

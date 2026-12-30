@@ -37,8 +37,8 @@ _MODELS: dict[str, dict] = {
     "audioldm-s-full-v2": {
         "hf": "cvssp/audioldm-s-full-v2",
         "name": "AudioLDM Small v2",
-        "description": "Lightweight latent diffusion audio generator (~800 MB)",
-        "size": "800 MB",
+        "description": "Latent diffusion audio generator (16 kHz mono; forces CPU on macOS)",
+        "size": "3.1 GB",
         "capabilities": ["text_to_sfx", "text_to_music"],
     },
     "audioldm-m-full": {
@@ -62,8 +62,8 @@ _AUDIOLDM_SAMPLE_RATE = 16000
 _DEFAULT_DURATION = 5.0
 _MAX_DURATION = 30.0
 _MIN_DURATION = 1.0
-_DEFAULT_STEPS = 100
-_DEFAULT_GUIDANCE = 10.0
+_DEFAULT_STEPS = 25
+_DEFAULT_GUIDANCE = 2.5
 
 _install_commands: dict[str, list[str]] = {
     "audioldm-s-full-v2": [
@@ -197,19 +197,13 @@ class AudioLDMEngine(BaseEngine):
 
         model_key = request["model"]
         text = request["text"]
-        # Enhance the prompt with quality keywords if not present to boost fidelity
-        if not any(k in text.lower() for k in ["clear", "quality", "studio", "hifi", "noise-free"]):
-            text = f"{text}, clear, high quality, studio quality"
 
         duration = request.get("duration", _DEFAULT_DURATION)
         steps = request.get("num_inference_steps", _DEFAULT_STEPS)
         guidance = request.get("guidance_scale")
         if guidance is None:
             guidance = request.get("cfg_weight", _DEFAULT_GUIDANCE)
-        negative_prompt = request.get(
-            "negative_prompt",
-            "low quality, average quality, hiss, noise, static, muffled, distorted"
-        )
+        negative_prompt = request.get("negative_prompt")
         req_id = request.get("req_id", "")
 
         resolved = model_path(MODELS_DIR, model_key)

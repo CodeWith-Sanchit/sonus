@@ -38,6 +38,9 @@ const store = reactive({
   showParams: false,
   showManage: false,
   showResetConfirm: false,
+  showStripSSMLConfirm: false,
+  showRemoveModel: false,
+  removeModelItem: null,
   regenParams: null,
   modalOut: null,
 
@@ -79,6 +82,22 @@ const store = reactive({
 
   // Advanced section
   showAdvanced: false,
+
+  // Collapsible sidebar/output panels
+  collapsedPanels: {
+    voices: false,
+    sfx: false,
+    presets: false,
+    outputs: false,
+  },
+
+  // Persisted UI layout preferences
+  voicePanelTab: 'standard',
+  lastMusicTemplateId: 'lofi_study',
+  textareaHeights: {
+    text: null,
+    musicText: null,
+  },
 
   // Presets
   presets: [],
@@ -202,8 +221,17 @@ try {
 
 const UI_KEY = 'sonus-ui';
 
-// Persist UI state (tab selection, batch modes)
-watch(() => ({ activeTab: store.activeTab, batchMode: store.batchMode, batchTab: store.batchTab, batchTranscribeMode: store.batchTranscribeMode }), (val) => {
+// Persist UI state (tab selection, batch modes, toggles)
+watch(() => ({
+  activeTab: store.activeTab,
+  batchMode: store.batchMode,
+  batchTab: store.batchTab,
+  batchTranscribeMode: store.batchTranscribeMode,
+  showAdvanced: store.showAdvanced,
+  curlOpen: store.curlOpen,
+  voicePanelTab: store.voicePanelTab,
+  lastMusicTemplateId: store.lastMusicTemplateId,
+}), (val) => {
   try { localStorage.setItem(UI_KEY, JSON.stringify(val)); } catch {}
 }, { deep: true });
 
@@ -211,6 +239,39 @@ watch(() => ({ activeTab: store.activeTab, batchMode: store.batchMode, batchTab:
 try {
   const saved = localStorage.getItem(UI_KEY);
   if (saved) Object.assign(store, JSON.parse(saved));
+} catch {}
+
+const PANELS_KEY = 'sonus-panels';
+
+// Persist collapsed panel states
+watch(() => store.collapsedPanels, (val) => {
+  try { localStorage.setItem(PANELS_KEY, JSON.stringify({ ...val })); } catch {}
+}, { deep: true });
+
+// Restore collapsed panel states
+try {
+  const saved = localStorage.getItem(PANELS_KEY);
+  if (saved) Object.assign(store.collapsedPanels, JSON.parse(saved));
+} catch {}
+
+const LAYOUT_KEY = 'sonus-layout';
+
+// Persist textarea heights & output filters
+watch(() => ({
+  textareaHeights: store.textareaHeights,
+  filterState: store.filterState,
+}), (val) => {
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(val)); } catch {}
+}, { deep: true });
+
+// Restore textarea heights & output filters
+try {
+  const saved = localStorage.getItem(LAYOUT_KEY);
+  if (saved) {
+    const parsed = JSON.parse(saved);
+    if (parsed.textareaHeights) Object.assign(store.textareaHeights, parsed.textareaHeights);
+    if (parsed.filterState) Object.assign(store.filterState, parsed.filterState);
+  }
 } catch {}
 
 const TRANS_KEY = 'sonus-transcribe';

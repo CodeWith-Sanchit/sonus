@@ -21,7 +21,7 @@ Pull requests, bug reports, and new engines — all welcome. Let's build the bes
 ## Getting Started
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/sonus.git
+git clone https://github.com/CodeWith-Sanchit/sonus.git
 cd sonus
 
 python3 -m venv venv
@@ -55,14 +55,18 @@ src/
     musicgen.py        # MusicGen & AudioGen (MLX)
     riffusion.py       # Riffusion (PyTorch/Diffusers)
     stable_audio.py    # Stable Audio Open (PyTorch/Diffusers)
+    audioldm.py        # AudioLDM (PyTorch/Diffusers)
+    tangoflux.py       # TangoFlux (PyTorch/Diffusers)
     __init__.py        # Imports everything so @register fires
   stt/
     base.py            # STTEngine protocol + @register decorator + BaseSTTEngine mixin
     whisper_mlx.py     # Whisper via mlx-whisper (Apple Silicon)
+    faster_whisper.py  # Faster-Whisper via CTranslate2 (cross-platform)
     __init__.py        # Imports everything so @register fires
 static/
   index.html           # Web UI — Vue 3 (CDN), no build step
   app.js               # Web UI logic — components, store, app
+site/                  # Public landing page (GitHub Pages, sonus.sanchitgupta.com)
 models/                # Downloaded models (gitignored)
 voices/                # Your WAV samples for cloning (gitignored)
 sfx/                   # Sound effects database (gitignored except .gitkeep)

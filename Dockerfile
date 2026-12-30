@@ -42,7 +42,7 @@ RUN pip install --no-cache-dir \
         "pydantic>=2.0"
 
 # Copy application source
-COPY server.py .
+COPY pyproject.toml server.py .
 COPY src/ src/
 
 # Runtime directories (models/voices/outputs are expected to be mounted)
@@ -52,7 +52,8 @@ RUN mkdir -p models/kokoro models/piper voices outputs/server
 # The engine gracefully skips itself when models are not present,
 # but we also suppress MLX import errors in Docker explicitly.
 ENV TOKENIZERS_PARALLELISM=false \
-    TTS_DISABLE_QWEN=1
+    TTS_DISABLE_QWEN=1 \
+    SONUS_HOST=0.0.0.0
 
 EXPOSE 8000
 

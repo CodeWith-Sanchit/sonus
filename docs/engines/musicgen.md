@@ -20,11 +20,15 @@ Powered by [`mlx-audiocraft`](https://github.com/theashishmaurya/mlx-audiocraft)
 
 ## Download a model
 
+Download only the MLX-required files (skips duplicate PyTorch/safetensors weights):
+
 ```bash
-hf download mlx-community/musicgen-small --local-dir models/musicgen/musicgen-small
+hf download facebook/musicgen-small --local-dir models/musicgen/musicgen-small \
+  --include state_dict.bin --include compression_state_dict.bin \
+  --include "*.json" --include spiece.model
 ```
 
-Replace `musicgen-small` with any model ID from the table above.
+Replace `musicgen-small` with any model ID from the table above (e.g. `musicgen-medium`, `musicgen-large`, `audiogen-medium`).
 
 ## Usage
 

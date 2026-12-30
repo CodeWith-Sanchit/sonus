@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (2026-12-26)
+
+- **Public landing page** — static GitHub Pages site in `site/` (`sonus.sanchitgupta.com`) with `.github/workflows/pages.yml`, audio samples, 13-engine filter ledger, interactive Studio screenshot gallery, API/MCP console, `robots.txt`, and `sitemap.xml`
+- **Additional TTS engines** — CosyVoice2 (PyTorch), Fish Speech (PyTorch / MLX)
+- **Music & SFX engines** — MusicGen / AudioGen (MLX), Riffusion, Stable Audio Open (+ Small), AudioLDM, TangoFlux
+- **Cross-platform STT** — Faster-Whisper engine (`src/stt/faster_whisper.py`) alongside Whisper MLX
+- **MCP server** — Streamable HTTP endpoint (`POST /mcp`) and built-in docs (`/mcp-docs/mcp.md`)
+- **Model management API & UX** — disk usage reporting, background downloads, and safe model removal
+- **Web UI enhancements** — collapsible panels with persistence, built-in SSML templates, custom voice tabs & search, and batch clone voice selection
+- **Memory & cleanup** — `clean_memory()` clears PyTorch MPS/CUDA caches; MusicGen downloads only MLX-required files with weight verification
+- **Docs & link cleanup** — fixed stale `guptasanchit90` and `YOUR_USERNAME` repo URLs across `README.md`, `CONTRIBUTING.md`, `docs/`, and notebooks
+
 ## 0.2.0 (2025-06-30)
 
 - **Speech-to-text subsystem** — Whisper MLX engine (5 model sizes from tiny to large-v3)

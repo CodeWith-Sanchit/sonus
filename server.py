@@ -1,11 +1,17 @@
 import asyncio
+import ipaddress
 import json
 import logging
 import os
+import secrets
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
+import threading
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -151,7 +157,7 @@ class DocFiles(StaticFiles):
         return await super().get_response(path, scope)
 
 
-from src.paths import DATA_DIR, outputs_dir, resource_path
+from src.paths import DATA_DIR, models_dir, outputs_dir, resource_path
 from src.presets import presets_router
 from src.ssml import needs_ssml, to_ssml
 from src.stt.base import discover as discover_stt
@@ -208,13 +214,25 @@ def _save_voice_metadata(meta: dict[str, dict]):
         json.dump(meta, f, indent=2, default=str)
 
 
+def _load_app_version() -> str:
+    pyproject = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pyproject.toml")
+    try:
+        with open(pyproject, "rb") as f:
+            data = tomllib.load(f)
+        return str(data.get("project", {}).get("version", "0.0.0"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return "0.0.0"
+
+
+APP_VERSION = _load_app_version()
+
 app = FastAPI(
     title="Sonus",
     description=(
         "Sonus — Speak freely. Multi-engine, offline local audio server "
         "supporting Speech, Music, SFX, and Speech-to-Text."
     ),
-    version="1.0.0",
+    version=APP_VERSION,
     docs_url="/api-docs",
     openapi_tags=[
         {
@@ -244,13 +262,169 @@ app = FastAPI(
     ],
 )
 
+def _get_allowed_origins() -> list[str]:
+    raw = os.environ.get("SONUS_CORS_ORIGINS", "")
+    return [o.strip().rstrip("/").lower() for o in raw.split(",") if o.strip()]
+
+
+def _is_loopback_host(host: str) -> bool:
+    h = host.strip().lower()
+    if h in ("localhost", ""):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_origin_allowed(origin: str, request: Request) -> bool:
+    norm = origin.strip().rstrip("/").lower()
+    host = request.headers.get("host", "")
+    if host:
+        self_origin = f"{request.url.scheme}://{host}".rstrip("/").lower()
+        if norm == self_origin:
+            return True
+    return norm in _get_allowed_origins()
+
+
+_STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+_AUTH_EXEMPT_PREFIXES = (
+    "/css/",
+    "/js/",
+    "/site/",
+    "/mcp-docs/",
+)
+_AUTH_EXEMPT_PATHS = {
+    "/",
+    "/index.html",
+    "/logo.jpg",
+    "/favicon.ico",
+    "/health",
+    "/api-docs",
+    "/openapi.json",
+    "/docs",
+    "/redoc",
+}
+
+
+def _is_within_dir(path: str, base_dir: str) -> bool:
+    real_base = os.path.realpath(base_dir)
+    real_path = os.path.realpath(path)
+    try:
+        return os.path.commonpath([real_base, real_path]) == real_base
+    except ValueError:
+        return False
+
+
+def _resolve_safe_sfx_path(src: str) -> str | None:
+    if not src or os.path.isabs(src):
+        return None
+    candidate = os.path.join(SFX_DIR, src)
+    if not _is_within_dir(candidate, SFX_DIR):
+        return None
+    real = os.path.realpath(candidate)
+    if real == os.path.realpath(SFX_DIR) or not os.path.isfile(real):
+        return None
+    return real
+
+
+def _validate_public_url(url: str) -> str:
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Invalid URL — must be http:// or https:// with a hostname")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise ValueError(f"Could not resolve hostname '{parsed.hostname}': {e}") from e
+    if not infos:
+        raise ValueError(f"Hostname '{parsed.hostname}' did not resolve to any address")
+    for info in infos:
+        raw_ip = info[4][0].split("%", 1)[0]
+        ip = ipaddress.ip_address(raw_ip)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise ValueError(f"URL resolves to disallowed address: {ip}")
+    return url.strip()
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_safe_url(url: str, timeout: int = 15, headers: dict | None = None):
+    safe_url = _validate_public_url(url)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    req = urllib.request.Request(safe_url, headers=headers or {})
+    return opener.open(req, timeout=timeout)
+
+
+def _download_with_limit(resp, dest_path: str, max_bytes: int) -> None:
+    content_length = resp.headers.get("Content-Length")
+    if content_length:
+        try:
+            if int(content_length) > max_bytes:
+                raise ValueError(f"File exceeds {max_bytes // (1024 * 1024)} MB limit")
+        except ValueError as e:
+            if "exceeds" in str(e):
+                raise
+    downloaded = 0
+    with open(dest_path, "wb") as f:
+        while True:
+            chunk = resp.read(8192)
+            if not chunk:
+                break
+            downloaded += len(chunk)
+            if downloaded > max_bytes:
+                raise ValueError(f"File exceeds {max_bytes // (1024 * 1024)} MB limit")
+            f.write(chunk)
+
+
+def _requires_api_key(path: str) -> bool:
+    if path in _AUTH_EXEMPT_PATHS:
+        return False
+    return not any(path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES)
+
+
+_CORS_ORIGINS = _get_allowed_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_CORS_ORIGINS,
+    allow_credentials=bool(_CORS_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _security_middleware(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if origin and request.method in _STATE_CHANGING_METHODS:
+        if not _is_origin_allowed(origin, request):
+            return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
+
+    api_key = os.environ.get("SONUS_API_KEY", "").strip()
+    if api_key and request.method != "OPTIONS" and _requires_api_key(request.url.path):
+        auth = request.headers.get("authorization", "")
+        scheme, _, token = auth.partition(" ")
+        if scheme.lower() != "bearer" or not secrets.compare_digest(token, api_key):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Invalid or missing API key"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    return await call_next(request)
 
 app.include_router(presets_router)
 
@@ -696,7 +870,8 @@ async def _transcribe_voice(path: str, name: str):
         try:
             if not models:
                 models = [m["model"] for m in stt.list_models()]
-            result = await asyncio.to_thread(stt.transcribe, path, models[0], None, 0.0)
+            async with _tts_semaphore:
+                result = await asyncio.to_thread(stt.transcribe, path, models[0], None, 0.0)
             transcript = (result.get("text") or "").strip()
             if transcript:
                 txt_path = os.path.splitext(path)[0] + ".txt"
@@ -909,28 +1084,12 @@ def stage_voice_url(req: StageUrlRequest):
     os.close(fd)
 
     try:
-        resp = urllib.request.urlopen(url, timeout=30)
-        content_length = resp.headers.get("Content-Length")
-        if content_length and int(content_length) > MAX_UPLOAD_SIZE:
+        with _open_safe_url(url, timeout=30) as resp:
+            _download_with_limit(resp, tmp_path, MAX_UPLOAD_SIZE)
+    except ValueError as e:
+        if os.path.exists(tmp_path):
             os.unlink(tmp_path)
-            raise HTTPException(
-                status_code=422, detail=f"File exceeds {MAX_UPLOAD_SIZE // (1024 * 1024)} MB limit"
-            )
-
-        downloaded = 0
-        with open(tmp_path, "wb") as f:
-            while True:
-                chunk = resp.read(8192)
-                if not chunk:
-                    break
-                downloaded += len(chunk)
-                if downloaded > MAX_UPLOAD_SIZE:
-                    os.unlink(tmp_path)
-                    raise HTTPException(
-                        status_code=422,
-                        detail=f"File exceeds {MAX_UPLOAD_SIZE // (1024 * 1024)} MB limit",
-                    )
-                f.write(chunk)
+        raise HTTPException(status_code=422, detail=str(e))
     except urllib.error.HTTPError as e:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
@@ -979,8 +1138,7 @@ def get_stage_voice(name: str):
     path = os.path.join(STAGE_DIR, safe)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail=f"Staged voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(STAGE_DIR)):
+    if not _is_within_dir(path, STAGE_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     return FileResponse(path, media_type="audio/wav")
 
@@ -993,8 +1151,7 @@ def delete_stage_voice(name: str):
     path = os.path.join(STAGE_DIR, safe)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail=f"Staged voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(STAGE_DIR)):
+    if not _is_within_dir(path, STAGE_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     os.remove(path)
     return {"deleted": safe}
@@ -1010,8 +1167,7 @@ async def save_stage_voice(name: str):
     stage_path = os.path.join(STAGE_DIR, safe)
     if not os.path.exists(stage_path):
         raise HTTPException(status_code=404, detail=f"Staged voice '{name}' not found")
-    real = os.path.realpath(stage_path)
-    if not real.startswith(os.path.realpath(STAGE_DIR)):
+    if not _is_within_dir(stage_path, STAGE_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
 
     stem = safe[:-4]
@@ -1061,8 +1217,7 @@ def get_voice(name: str):
     path = resolve_voice(name)
     if not path:
         raise HTTPException(status_code=404, detail=f"Voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(VOICES_DIR)):
+    if not _is_within_dir(path, VOICES_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     return FileResponse(path, media_type="audio/wav")
 
@@ -1077,8 +1232,7 @@ def rename_voice(
     path = resolve_voice(name)
     if not path:
         raise HTTPException(status_code=404, detail=f"Voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(VOICES_DIR)):
+    if not _is_within_dir(path, VOICES_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
 
     safe_new = "".join(c for c in new_name if c.isalnum() or c in "-_.").rstrip(".") or "voice"
@@ -1146,8 +1300,7 @@ def delete_voice(name: str):
     path = resolve_voice(name)
     if not path:
         raise HTTPException(status_code=404, detail=f"Voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(VOICES_DIR)):
+    if not _is_within_dir(path, VOICES_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
 
     parent_dir = os.path.dirname(path)
@@ -1277,7 +1430,7 @@ def list_sfx_files():
 def get_sfx_file(name: str):
     fpath = os.path.join(SFX_DIR, name)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(SFX_DIR)):
+    if not _is_within_dir(real, SFX_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"SFX '{name}' not found")
@@ -1293,7 +1446,7 @@ def get_sfx_file(name: str):
 def rename_sfx(name: str, new_name: str):
     fpath = os.path.join(SFX_DIR, name)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(SFX_DIR)):
+    if not _is_within_dir(real, SFX_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"SFX '{name}' not found")
@@ -1320,7 +1473,7 @@ def rename_sfx(name: str, new_name: str):
 def delete_sfx(name: str):
     fpath = os.path.join(SFX_DIR, name)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(SFX_DIR)):
+    if not _is_within_dir(real, SFX_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"SFX '{name}' not found")
@@ -1400,7 +1553,7 @@ def list_outputs_detail():
 def get_output(filename: str):
     fpath = os.path.join(OUTPUTS_DIR, filename)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(OUTPUTS_DIR)):
+    if not _is_within_dir(real, OUTPUTS_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"Output '{filename}' not found")
@@ -1418,7 +1571,7 @@ def get_output(filename: str):
 def delete_output(filename: str):
     fpath = os.path.join(OUTPUTS_DIR, filename)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(OUTPUTS_DIR)):
+    if not _is_within_dir(real, OUTPUTS_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"Output '{filename}' not found")
@@ -1443,7 +1596,10 @@ def delete_output(filename: str):
 def list_stt_models():
     models = []
     for engine in STT_ENGINES:
-        models.extend(engine.list_models())
+        for m in engine.list_models():
+            entry = dict(m)
+            _attach_disk_size(entry)
+            models.append(entry)
     return JSONResponse(content={"object": "list", "data": models})
 
 
@@ -1470,9 +1626,10 @@ async def transcribe_audio(
         with open(tmp_path, "wb") as f:
             f.write(content)
 
-        result = await asyncio.to_thread(
-            stt_engine.transcribe, tmp_path, model, language, temperature
-        )
+        async with _tts_semaphore:
+            result = await asyncio.to_thread(
+                stt_engine.transcribe, tmp_path, model, language, temperature
+            )
 
         save_output = (
             request.headers.get("x-save-output", "false").lower() == "true" if request else False
@@ -1513,7 +1670,7 @@ async def transcribe_audio(
 def update_output_meta(filename: str, body: dict = Body(...)):
     fpath = os.path.join(OUTPUTS_DIR, filename)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(OUTPUTS_DIR)):
+    if not _is_within_dir(real, OUTPUTS_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     json_path = real + ".json"
     existing = {}
@@ -1540,6 +1697,355 @@ def update_output_meta(filename: str, body: dict = Body(...)):
 # ---------------------------------------------------------------------------
 
 
+def _get_path_size_bytes(path: str) -> int:
+    total = 0
+    if os.path.isfile(path) or os.path.islink(path):
+        try:
+            return os.path.getsize(path)
+        except OSError:
+            return 0
+    if os.path.isdir(path):
+        for root, _dirs, files in os.walk(path):
+            for fname in files:
+                fpath = os.path.join(root, fname)
+                if not os.path.islink(fpath):
+                    try:
+                        total += os.path.getsize(fpath)
+                    except OSError:
+                        pass
+    return total
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes <= 0:
+        return "0 B"
+    if num_bytes >= 1024**3:
+        return f"{num_bytes / (1024**3):.1f} GB"
+    if num_bytes >= 1024**2:
+        return f"{num_bytes / (1024**2):.0f} MB"
+    return f"{max(1, round(num_bytes / 1024))} KB"
+
+
+_HF_CACHE_ROOT = os.path.realpath(os.path.expanduser("~/.cache/huggingface/hub"))
+
+_ENGINE_RUNTIME_NOTES: dict[str, dict] = {
+    "tangoflux": {
+        "note": (
+            "First run downloads google/flan-t5-large (~3.0 GB) into "
+            "~/.cache/huggingface/hub/ as its text encoder (one-time). Runs on MPS."
+        ),
+        "cache_dirs": ["models--google--flan-t5-large"],
+        "cache_shared": False,
+    },
+    "musicgen": {
+        "note": (
+            "First run downloads t5-base (~900 MB) into ~/.cache/huggingface/hub/ "
+            "as its CPU text encoder (shared across MusicGen & AudioGen)."
+        ),
+        "cache_dirs": ["models--t5-base"],
+        "cache_shared": True,
+    },
+    "stable_audio": {
+        "note": (
+            "All components load from models/stable_audio/. First run compiles MPS kernels "
+            "and may take 60–90 s per clip."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "audioldm": {
+        "note": (
+            "Forces CPU on macOS to avoid MPS static/noise bugs. First run loads CLAP, UNet, "
+            "VAE, and SpeechT5 HiFiGAN from models/audioldm/."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "riffusion": {
+        "note": (
+            "Loads stripped SD checkpoint in float32 on MPS. Uses Griffin-Lim spectrogram "
+            "inversion on CPU after diffusion."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "qwen": {
+        "note": (
+            "Loads MLX weights directly from models/qwen/ into unified memory. First run warms "
+            "up Metal kernels (cached in memory for TTL)."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "chatterbox": {
+        "note": (
+            "Loads MLX weights + s3_tokenizer from models/chatterbox/. First run warms up "
+            "Metal kernels."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "kokoro": {
+        "note": (
+            "Loads ONNX model + voices locally from models/kokoro/. Runs on CPU/ONNX with "
+            "no extra downloads."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "piper": {
+        "note": (
+            "Loads ONNX voice locally from models/piper/. Runs fast on CPU with no extra "
+            "downloads."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "cosyvoice": {
+        "note": "Loads weights from models/cosyvoice/. First run initializes runtime kernels.",
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "fish_speech": {
+        "note": "Loads weights from models/fish_speech/. First run initializes runtime kernels.",
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "whisper_mlx": {
+        "note": "Loads MLX Whisper weights from models/whisper/ and warms up Metal kernels.",
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+    "faster_whisper": {
+        "note": (
+            "Loads CTranslate2 model from models/faster-whisper/ (or HuggingFace cache if "
+            "not local)."
+        ),
+        "cache_dirs": [],
+        "cache_shared": False,
+    },
+}
+
+
+def _resolve_model_cache_targets(entry: dict) -> list[str]:
+    meta = _ENGINE_RUNTIME_NOTES.get(entry.get("engine", ""), {})
+    safe: list[str] = []
+    for name in meta.get("cache_dirs") or []:
+        candidate = os.path.realpath(os.path.join(_HF_CACHE_ROOT, name))
+        if (
+            candidate != _HF_CACHE_ROOT
+            and candidate.startswith(_HF_CACHE_ROOT + os.sep)
+            and os.path.exists(candidate)
+        ):
+            safe.append(candidate)
+    return safe
+
+
+def _attach_disk_size(entry: dict) -> dict:
+    meta = _ENGINE_RUNTIME_NOTES.get(entry.get("engine", ""), {})
+    entry["first_run_note"] = meta.get("note", "")
+    entry["cache_shared"] = bool(meta.get("cache_shared", False))
+    if not entry.get("available"):
+        entry["disk_bytes"] = 0
+        entry["remove_targets"] = []
+        return entry
+    targets = _resolve_model_remove_targets(entry)
+    remove_targets: list[dict] = []
+    total_bytes = 0
+    for p in targets:
+        if os.path.exists(p):
+            sz = _get_path_size_bytes(p)
+            total_bytes += sz
+            remove_targets.append(
+                {
+                    "path": os.path.relpath(p, DATA_DIR),
+                    "size_bytes": sz,
+                    "size": _format_size(sz),
+                    "is_cache": False,
+                    "shared": False,
+                }
+            )
+    for cp in _resolve_model_cache_targets(entry):
+        sz = _get_path_size_bytes(cp)
+        display = cp.replace(os.path.expanduser("~"), "~", 1)
+        remove_targets.append(
+            {
+                "path": display,
+                "size_bytes": sz,
+                "size": _format_size(sz),
+                "is_cache": True,
+                "shared": bool(meta.get("cache_shared", False)),
+            }
+        )
+    entry["disk_bytes"] = total_bytes
+    entry["remove_targets"] = remove_targets
+    if total_bytes > 0:
+        entry["size"] = _format_size(total_bytes)
+    return entry
+
+
+_download_jobs: dict[str, dict] = {}
+_download_jobs_lock = threading.Lock()
+
+
+def _find_model_entry(model_id: str) -> dict | None:
+    manifest = _build_manifest(available_only=False)
+    entry = manifest.get(model_id)
+    if entry:
+        return entry
+    for eng in STT_ENGINES:
+        for m in eng.list_models():
+            if m.get("id") == model_id:
+                return m
+    return None
+
+
+def _run_model_download_job(model_id: str, commands: list[str]) -> None:
+    import re
+    import shlex
+    import sys
+
+    models_root = os.path.realpath(models_dir())
+
+    def _set_job(status: str, message: str = "", error: str = "") -> None:
+        with _download_jobs_lock:
+            _download_jobs[model_id] = {
+                "model": model_id,
+                "status": status,
+                "message": message,
+                "error": error,
+                "updated_at": time.time(),
+            }
+
+    try:
+        for raw_cmd in commands:
+            cmd = raw_cmd.split("  #")[0].strip()
+            if not cmd:
+                continue
+
+            m_hf = re.match(r"^hf\s+download\s+(\S+)\s+--local-dir\s+(\S+)(.*)$", cmd)
+            if m_hf:
+                repo_id = m_hf.group(1)
+                local_dir = os.path.realpath(os.path.join(DATA_DIR, m_hf.group(2)))
+                if local_dir == models_root or not local_dir.startswith(models_root + os.sep):
+                    raise RuntimeError(f"Unsafe target directory: {m_hf.group(2)}")
+                extra_tokens = shlex.split(m_hf.group(3)) if m_hf.group(3).strip() else []
+                allow_patterns = []
+                i = 0
+                while i < len(extra_tokens):
+                    if extra_tokens[i] == "--include" and i + 1 < len(extra_tokens):
+                        allow_patterns.append(extra_tokens[i + 1])
+                        i += 2
+                    else:
+                        i += 1
+                os.makedirs(local_dir, exist_ok=True)
+                _set_job("downloading", message=f"Downloading {repo_id}...")
+                from huggingface_hub import snapshot_download
+
+                kwargs: dict = {
+                    "repo_id": repo_id,
+                    "local_dir": local_dir,
+                }
+                if allow_patterns:
+                    kwargs["allow_patterns"] = allow_patterns
+                snapshot_download(**kwargs)
+                continue
+
+            m_curl = re.match(r"^curl\s+-LO\s+(\S+)\s+--output-dir\s+(\S+)$", cmd)
+            if m_curl:
+                url = m_curl.group(1)
+                out_dir = os.path.realpath(os.path.join(DATA_DIR, m_curl.group(2)))
+                if out_dir == models_root or not out_dir.startswith(models_root + os.sep):
+                    raise RuntimeError(f"Unsafe target directory: {m_curl.group(2)}")
+                os.makedirs(out_dir, exist_ok=True)
+                _set_job("downloading", message=f"Downloading {os.path.basename(url)}...")
+                subprocess.run(
+                    ["curl", "-fL", "-O", "--output-dir", out_dir, url],
+                    check=True,
+                )
+                continue
+
+            m_piper = re.match(
+                r"^python\s+-m\s+piper\.download_voices\s+--download-dir\s+(\S+)\s+(\S+)$",
+                cmd,
+            )
+            if m_piper:
+                out_dir = os.path.realpath(os.path.join(DATA_DIR, m_piper.group(1)))
+                if out_dir == models_root or not out_dir.startswith(models_root + os.sep):
+                    raise RuntimeError(f"Unsafe target directory: {m_piper.group(1)}")
+                os.makedirs(out_dir, exist_ok=True)
+                _set_job("downloading", message=f"Downloading voice {m_piper.group(2)}...")
+                subprocess.run(
+                    [sys.executable, "-m", "piper.download_voices", "--download-dir", out_dir, m_piper.group(2)],
+                    check=True,
+                )
+                continue
+
+            raise RuntimeError(f"Unsupported command in UI download: {cmd}")
+
+        _set_job("done", message="Download complete.")
+        logger.info("model_download_done id=%s", model_id)
+    except Exception as exc:
+        logger.error("model_download_failed id=%s error=%s", model_id, exc)
+        _set_job("error", error=str(exc))
+
+
+@app.get(
+    "/v1/models/downloads",
+    summary="List active and recent model download jobs",
+    tags=["models-and-voices"],
+)
+def list_model_downloads():
+    with _download_jobs_lock:
+        return JSONResponse(content={"jobs": dict(_download_jobs)})
+
+
+@app.post(
+    "/v1/models/{model_id:path}/download",
+    summary="Start downloading a model in the background",
+    tags=["models-and-voices"],
+)
+def start_model_download(model_id: str):
+    entry = _find_model_entry(model_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found.")
+
+    install = entry.get("install") or {}
+    commands = install.get("commands") or []
+    if not commands:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No download commands available for '{model_id}'.",
+        )
+
+    for cmd in commands:
+        stripped = cmd.split("  #")[0].strip()
+        if stripped.startswith("pip install") or stripped.startswith("hf auth login"):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"'{model_id}' requires a terminal step first: {stripped}"
+                ),
+            )
+
+    with _download_jobs_lock:
+        existing = _download_jobs.get(model_id)
+        if existing and existing.get("status") == "downloading":
+            return JSONResponse(status_code=202, content=existing)
+        job = {
+            "model": model_id,
+            "status": "downloading",
+            "message": "Starting download...",
+            "error": "",
+            "updated_at": time.time(),
+        }
+        _download_jobs[model_id] = job
+
+    t = threading.Thread(target=_run_model_download_job, args=(model_id, commands), daemon=True)
+    t.start()
+    return JSONResponse(status_code=202, content=job)
+
+
 @app.get(
     "/v1/models", summary="List available models (OpenAI-compatible)", tags=["models-and-voices"]
 )
@@ -1556,21 +2062,21 @@ def list_v1_models(extras: bool = False):
             "owned_by": entry["engine"],
         }
         if extras:
-            base.update(
-                {
-                    "name": entry.get("name", eid),
-                    "engine": entry["engine"],
-                    "model": entry["model"],
-                    "mode": entry.get("mode", "speaker"),
-                    "capabilities": entry.get("capabilities", []),
-                    "description": entry.get("description", ""),
-                    "available": entry.get("available", False),
-                    "voices": entry.get("voices", {}),
-                    "languages": entry.get("languages", []),
-                    "install": entry.get("install"),
-                    "size": entry.get("size", ""),
-                }
-            )
+            info = {
+                "name": entry.get("name", eid),
+                "engine": entry["engine"],
+                "model": entry["model"],
+                "mode": entry.get("mode", "speaker"),
+                "capabilities": entry.get("capabilities", []),
+                "description": entry.get("description", ""),
+                "available": entry.get("available", False),
+                "voices": entry.get("voices", {}),
+                "languages": entry.get("languages", []),
+                "install": entry.get("install"),
+                "size": entry.get("size", ""),
+            }
+            _attach_disk_size(info)
+            base.update(info)
         data.append(base)
 
     for alias, real_model in OPENAI_MODEL_ALIASES.items():
@@ -1632,6 +2138,110 @@ def get_v1_model(model_id: str, extras: bool = False):
             }
         )
     return JSONResponse(content=result)
+
+
+def _resolve_model_remove_targets(entry: dict) -> list[str]:
+    """Derive safe filesystem paths inside models/ from a model's install commands."""
+    import glob as _glob
+    import re
+
+    models_root = os.path.realpath(models_dir())
+    install = entry.get("install") or {}
+    commands = install.get("commands") or []
+    targets: list[str] = []
+
+    for cmd in commands:
+        m_hf = re.match(r"^\s*hf\s+download\s+\S+\s+--local-dir\s+(\S+)", cmd)
+        if m_hf:
+            targets.append(os.path.join(DATA_DIR, m_hf.group(1)))
+            continue
+        m_curl = re.match(r"^\s*curl\s+-LO\s+(\S+)\s+--output-dir\s+(\S+)", cmd)
+        if m_curl:
+            fname = os.path.basename(m_curl.group(1))
+            if fname:
+                targets.append(os.path.join(DATA_DIR, m_curl.group(2), fname))
+            continue
+        m_piper = re.match(
+            r"^\s*python\s+-m\s+piper\.download_voices\s+--download-dir\s+(\S+)\s+(\S+)",
+            cmd,
+        )
+        if m_piper:
+            pattern = os.path.join(DATA_DIR, m_piper.group(1), f"{m_piper.group(2)}.*")
+            targets.extend(_glob.glob(pattern))
+
+    if entry.get("engine") == "tangoflux":
+        flat_dir = os.path.join(models_root, "tangoflux")
+        if os.path.isfile(os.path.join(flat_dir, "tangoflux.safetensors")):
+            targets.append(flat_dir)
+
+    safe_targets: list[str] = []
+    seen: set[str] = set()
+    for t in targets:
+        real = os.path.realpath(t)
+        if real != models_root and real.startswith(models_root + os.sep) and real not in seen:
+            seen.add(real)
+            safe_targets.append(real)
+    return safe_targets
+
+
+@app.delete(
+    "/v1/models/{model_id:path}",
+    summary="Delete a downloaded model from disk",
+    tags=["models-and-voices"],
+)
+def delete_v1_model(model_id: str, include_cache: bool = False):
+    manifest = _build_manifest(available_only=False)
+    entry = manifest.get(model_id)
+    if not entry:
+        for eng in STT_ENGINES:
+            for m in eng.list_models():
+                if m.get("id") == model_id:
+                    entry = m
+                    break
+            if entry:
+                break
+    if not entry:
+        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found.")
+
+    targets = _resolve_model_remove_targets(entry)
+    cache_targets = _resolve_model_cache_targets(entry) if include_cache else []
+    if not targets and not cache_targets:
+        raise HTTPException(
+            status_code=422,
+            detail=f"No automatic removal path available for model '{model_id}'.",
+        )
+
+    # Unload from memory before deleting files
+    try:
+        unload_models(model_id=model_id)
+    except Exception:
+        logger.exception("Failed to unload model '%s' before deletion", model_id)
+
+    deleted: list[str] = []
+    for path in targets:
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+            deleted.append(os.path.relpath(path, DATA_DIR))
+        elif os.path.isfile(path) or os.path.islink(path):
+            os.remove(path)
+            deleted.append(os.path.relpath(path, DATA_DIR))
+
+    for cpath in cache_targets:
+        if os.path.isdir(cpath):
+            shutil.rmtree(cpath)
+            deleted.append(cpath.replace(os.path.expanduser("~"), "~", 1))
+        elif os.path.isfile(cpath) or os.path.islink(cpath):
+            os.remove(cpath)
+            deleted.append(cpath.replace(os.path.expanduser("~"), "~", 1))
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Model '{model_id}' files were not found on disk.",
+        )
+
+    logger.info("model_deleted id=%s include_cache=%s paths=%s", model_id, include_cache, deleted)
+    return JSONResponse(content={"model": model_id, "deleted": deleted})
 
 
 @app.get(
@@ -1755,15 +2365,19 @@ def prepare_segment_request(
 
 def download_audio_url(url: str, dest_path: str) -> bool:
     try:
-        req = urllib.request.Request(
+        with _open_safe_url(
             url,
-            headers={"User-Agent": "Sonus/0.1.0 Speech-Stitcher"},
-        )
-        with urllib.request.urlopen(req, timeout=15) as response:
-            with open(dest_path, "wb") as f:
-                shutil.copyfileobj(response, f)
+            timeout=15,
+            headers={"User-Agent": f"Sonus/{app.version} Speech-Stitcher"},
+        ) as response:
+            _download_with_limit(response, dest_path, MAX_UPLOAD_SIZE)
         return True
     except Exception as e:
+        if os.path.exists(dest_path):
+            try:
+                os.unlink(dest_path)
+            except OSError:
+                pass
         logger.error("audio_download_failed url=%s: %s", url, e)
         return False
 
@@ -1888,14 +2502,8 @@ async def openai_speech(req: OpenAIRequest, request: Request):
         elif isinstance(seg, AudioSegment):
             is_url = seg.src.startswith("http://") or seg.src.startswith("https://")
             if not is_url:
-                resolved_local = seg.src
-                if not os.path.isabs(resolved_local):
-                    sfx_path = os.path.join(SFX_DIR, seg.src)
-                    if os.path.exists(sfx_path):
-                        resolved_local = sfx_path
-                    else:
-                        resolved_local = os.path.join(DATA_DIR, seg.src)
-                if not os.path.exists(resolved_local):
+                resolved_local = _resolve_safe_sfx_path(seg.src)
+                if not resolved_local:
                     if seg.fallback_text:
                         fallback_seg = TextSegment(
                             seg.fallback_text, seg.voice, seg.speed, seg.temperature
@@ -1908,8 +2516,8 @@ async def openai_speech(req: OpenAIRequest, request: Request):
                         raise HTTPException(
                             status_code=422,
                             detail=(
-                                f"Local audio file '{seg.src}' does not exist "
-                                "and no fallback text was provided."
+                                f"Local audio file '{seg.src}' is not allowed or does not exist "
+                                "inside sfx/ and no fallback text was provided."
                             ),
                         )
             else:
@@ -1938,90 +2546,86 @@ async def openai_speech(req: OpenAIRequest, request: Request):
     try:
         async with _tts_semaphore:
             t0 = time.time()
-        generated_paths: dict[int, str] = {}
-        async_overlays: dict[int, tuple[str, float]] = {}
+            generated_paths: dict[int, str] = {}
+            async_overlays: dict[int, tuple[str, float]] = {}
 
-        # 1. Generate text segments
-        total_text_segs = sum(1 for s in segments if isinstance(s, TextSegment))
-        text_seg_count = 0
-        for idx, seg in enumerate(segments):
-            if isinstance(seg, TextSegment):
-                text_seg_count += 1
-                seg_req = prepare_segment_request(request_dict, seg, caps, manifest)
-                seg_req["segment"] = f"{text_seg_count}/{total_text_segs}"
-                seg_dir = os.path.join(tmp_dir, f"seg_{idx}")
-                os.makedirs(seg_dir, exist_ok=True)
-                seg_wav = await asyncio.to_thread(engine.generate, seg_req, seg_dir)
-                generated_paths[idx] = seg_wav
-
-        # 2. Determine sample rate of generated segments
-        sample_rate = 24000
-        for path in generated_paths.values():
-            if os.path.exists(path):
-                try:
-                    import soundfile as sf
-
-                    _, info_sr = sf.read(path, frames=1)
-                    sample_rate = info_sr
-                    break
-                except Exception:
-                    pass
-
-        # 3. Process silence segments and audio segments
-        for idx, seg in enumerate(segments):
-            if isinstance(seg, SilenceSegment):
-                silence_path = os.path.join(tmp_dir, f"silence_{idx}.wav")
-                generate_silence(seg.duration, sample_rate, silence_path)
-                generated_paths[idx] = silence_path
-
-            elif isinstance(seg, AudioSegment):
-                is_url = seg.src.startswith("http://") or seg.src.startswith("https://")
-                audio_file_path = None
-
-                if is_url:
-                    download_path = os.path.join(tmp_dir, f"download_{idx}")
-                    success = await asyncio.to_thread(download_audio_url, seg.src, download_path)
-                    if success and os.path.exists(download_path):
-                        audio_file_path = download_path
-                else:
-                    resolved_local = seg.src
-                    if not os.path.isabs(resolved_local):
-                        sfx_path = os.path.join(SFX_DIR, seg.src)
-                        if os.path.exists(sfx_path):
-                            resolved_local = sfx_path
-                        else:
-                            resolved_local = os.path.join(DATA_DIR, seg.src)
-                    if os.path.exists(resolved_local):
-                        audio_file_path = resolved_local
-
-                conversion_success = False
-                if audio_file_path:
-                    dest_wav = os.path.join(tmp_dir, f"audio_seg_{idx}.wav")
-                    conversion_success = await asyncio.to_thread(
-                        convert_to_wav_matching, audio_file_path, dest_wav, sample_rate
-                    )
-
-                if seg.async_play and conversion_success and os.path.exists(dest_wav):
-                    async_overlays[idx] = (dest_wav, seg.volume)
-                elif conversion_success and os.path.exists(dest_wav):
-                    generated_paths[idx] = dest_wav
-                elif seg.fallback_text:
-                    fallback_seg = TextSegment(
-                        seg.fallback_text, seg.voice, seg.speed, seg.temperature
-                    )
-                    seg_req = prepare_segment_request(request_dict, fallback_seg, caps, manifest)
-                    seg_dir = os.path.join(tmp_dir, f"fallback_{idx}")
+            # 1. Generate text segments
+            total_text_segs = sum(1 for s in segments if isinstance(s, TextSegment))
+            text_seg_count = 0
+            for idx, seg in enumerate(segments):
+                if isinstance(seg, TextSegment):
+                    text_seg_count += 1
+                    seg_req = prepare_segment_request(request_dict, seg, caps, manifest)
+                    seg_req["segment"] = f"{text_seg_count}/{total_text_segs}"
+                    seg_dir = os.path.join(tmp_dir, f"seg_{idx}")
                     os.makedirs(seg_dir, exist_ok=True)
                     seg_wav = await asyncio.to_thread(engine.generate, seg_req, seg_dir)
                     generated_paths[idx] = seg_wav
-                else:
-                    raise HTTPException(
-                        status_code=500,
-                        detail=(
-                            f"Failed to process SSML audio source '{seg.src}' "
-                            "and no fallback text was provided."
-                        ),
-                    )
+
+            # 2. Determine sample rate of generated segments
+            sample_rate = 24000
+            for path in generated_paths.values():
+                if os.path.exists(path):
+                    try:
+                        import soundfile as sf
+
+                        _, info_sr = sf.read(path, frames=1)
+                        sample_rate = info_sr
+                        break
+                    except Exception:
+                        pass
+
+            # 3. Process silence segments and audio segments
+            for idx, seg in enumerate(segments):
+                if isinstance(seg, SilenceSegment):
+                    silence_path = os.path.join(tmp_dir, f"silence_{idx}.wav")
+                    generate_silence(seg.duration, sample_rate, silence_path)
+                    generated_paths[idx] = silence_path
+
+                elif isinstance(seg, AudioSegment):
+                    is_url = seg.src.startswith("http://") or seg.src.startswith("https://")
+                    audio_file_path = None
+
+                    if is_url:
+                        download_path = os.path.join(tmp_dir, f"download_{idx}")
+                        success = await asyncio.to_thread(
+                            download_audio_url, seg.src, download_path
+                        )
+                        if success and os.path.exists(download_path):
+                            audio_file_path = download_path
+                    else:
+                        audio_file_path = _resolve_safe_sfx_path(seg.src)
+
+                    conversion_success = False
+                    if audio_file_path:
+                        dest_wav = os.path.join(tmp_dir, f"audio_seg_{idx}.wav")
+                        conversion_success = await asyncio.to_thread(
+                            convert_to_wav_matching, audio_file_path, dest_wav, sample_rate
+                        )
+
+                    if seg.async_play and conversion_success and os.path.exists(dest_wav):
+                        async_overlays[idx] = (dest_wav, seg.volume)
+                    elif conversion_success and os.path.exists(dest_wav):
+                        generated_paths[idx] = dest_wav
+                    elif seg.fallback_text:
+                        fallback_seg = TextSegment(
+                            seg.fallback_text, seg.voice, seg.speed, seg.temperature
+                        )
+                        seg_req = prepare_segment_request(
+                            request_dict, fallback_seg, caps, manifest
+                        )
+                        seg_dir = os.path.join(tmp_dir, f"fallback_{idx}")
+                        os.makedirs(seg_dir, exist_ok=True)
+                        seg_wav = await asyncio.to_thread(engine.generate, seg_req, seg_dir)
+                        generated_paths[idx] = seg_wav
+                    else:
+                        raise HTTPException(
+                            status_code=500,
+                            detail=(
+                                f"Failed to process SSML audio source '{seg.src}' "
+                                "and no fallback text was provided."
+                            ),
+                        )
 
         # 4. Merge all sync segment files
         sorted_indices = sorted(generated_paths.keys())
@@ -2131,8 +2735,7 @@ async def openai_speech(req: OpenAIRequest, request: Request):
                         detail="WAV-to-MP3 conversion failed — is ffmpeg installed?",
                     )
 
-            real_out = os.path.realpath(output_path)
-            if not real_out.startswith(os.path.realpath(OUTPUTS_DIR)):
+            if not _is_within_dir(output_path, OUTPUTS_DIR):
                 raise HTTPException(status_code=500, detail="Output path outside allowed directory")
 
             params = {
@@ -2220,11 +2823,19 @@ app.add_route("/mcp/", route=mcp_handler, include_in_schema=False)
 app.router.lifespan_context = mcp_lifespan
 
 app.mount("/mcp-docs", DocFiles(directory=resource_path("docs"), html=True), name="mcp-docs")
+if os.path.isdir(resource_path("site")):
+    app.mount("/site", StaticFiles(directory=resource_path("site"), html=True), name="site")
 app.mount("/", StaticFiles(directory=resource_path("static"), html=True), name="ui")
 
 
 if __name__ == "__main__":
-    import os
-
+    host = os.environ.get("SONUS_HOST", "127.0.0.1").strip() or "127.0.0.1"
     port = int(os.environ.get("PORT", 8000))
-    uvicorn.run("server:app", host="0.0.0.0", port=port, reload=False, backlog=4096)
+    if not _is_loopback_host(host) and not os.environ.get("SONUS_API_KEY", "").strip():
+        logger.warning(
+            "Binding to %s without SONUS_API_KEY set. "
+            "Anyone who can reach port %d can call all endpoints, including delete routes.",
+            host,
+            port,
+        )
+    uvicorn.run("server:app", host=host, port=port, reload=False, backlog=4096)

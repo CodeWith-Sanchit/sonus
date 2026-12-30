@@ -2,6 +2,28 @@
   const REPO_DOCS = "https://github.com/CodeWith-Sanchit/sonus/blob/main/docs/engines/";
 
   // ---------------------------------------------------------------------------
+  // Mobile Navigation Menu
+  // ---------------------------------------------------------------------------
+  const navToggle = document.getElementById("nav-toggle");
+  const primaryNav = document.getElementById("primary-nav");
+  if (navToggle && primaryNav) {
+    const closeNav = () => {
+      primaryNav.classList.remove("is-open");
+      navToggle.setAttribute("aria-expanded", "false");
+    };
+    navToggle.addEventListener("click", () => {
+      const open = primaryNav.classList.toggle("is-open");
+      navToggle.setAttribute("aria-expanded", String(open));
+    });
+    primaryNav.querySelectorAll("a").forEach((link) => {
+      link.addEventListener("click", closeNav);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeNav();
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // Engine Registry (mirrors src/engines/ and src/stt/)
   // ---------------------------------------------------------------------------
   const ENGINES = [

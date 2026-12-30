@@ -138,6 +138,30 @@ code {
   color: var(--ink-secondary);
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.nav-toggle:hover,
+.nav-toggle:focus-visible {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
 .nav-links a {
   transition: color 0.2s var(--ease-out);
 }
@@ -653,6 +677,7 @@ code {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
+  min-width: 0;
 }
 
 .console-bar {
@@ -697,6 +722,7 @@ code {
   padding: 0.26rem 0.6rem;
   border-radius: 4px;
   cursor: pointer;
+  flex-shrink: 0;
   transition: all 0.15s;
 }
 .copy-btn:hover {
@@ -708,6 +734,7 @@ code {
 .start-pre {
   margin: 0;
   padding: 1.25rem;
+  max-width: 100%;
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 0.8rem;
@@ -962,12 +989,15 @@ code {
   border-radius: var(--radius);
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .start-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem;
   padding: 0.7rem 1.15rem;
   border-bottom: 1px solid var(--border);
   font-size: 0.7rem;
@@ -1138,7 +1168,7 @@ code {
   .section-grid-2,
   .api-grid,
   .start-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .engine-row {
@@ -1158,7 +1188,32 @@ code {
 }
 
 @media (max-width: 720px) {
-  .nav-links { display: none; }
+  .nav-toggle { display: inline-flex; }
+
+  .nav-links {
+    display: none;
+    position: absolute;
+    top: 64px;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    padding: 0.5rem clamp(1.25rem, 4vw, 2.5rem) 0.75rem;
+    z-index: 99;
+  }
+  .nav-links.is-open {
+    display: flex;
+  }
+  .nav-links a {
+    padding: 0.6rem 0;
+    border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+  }
+  .nav-links a:last-child {
+    border-bottom: none;
+  }
 
   .pillar-row {
     grid-template-columns: 1fr;

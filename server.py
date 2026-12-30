@@ -5,6 +5,7 @@ import logging
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -290,6 +291,89 @@ _AUTH_EXEMPT_PATHS = {
     "/docs",
     "/redoc",
 }
+
+
+def _is_within_dir(path: str, base_dir: str) -> bool:
+    real_base = os.path.realpath(base_dir)
+    real_path = os.path.realpath(path)
+    try:
+        return os.path.commonpath([real_base, real_path]) == real_base
+    except ValueError:
+        return False
+
+
+def _resolve_safe_sfx_path(src: str) -> str | None:
+    if not src or os.path.isabs(src):
+        return None
+    candidate = os.path.join(SFX_DIR, src)
+    if not _is_within_dir(candidate, SFX_DIR):
+        return None
+    real = os.path.realpath(candidate)
+    if real == os.path.realpath(SFX_DIR) or not os.path.isfile(real):
+        return None
+    return real
+
+
+def _validate_public_url(url: str) -> str:
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Invalid URL — must be http:// or https:// with a hostname")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise ValueError(f"Could not resolve hostname '{parsed.hostname}': {e}") from e
+    if not infos:
+        raise ValueError(f"Hostname '{parsed.hostname}' did not resolve to any address")
+    for info in infos:
+        raw_ip = info[4][0].split("%", 1)[0]
+        ip = ipaddress.ip_address(raw_ip)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise ValueError(f"URL resolves to disallowed address: {ip}")
+    return url.strip()
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_safe_url(url: str, timeout: int = 15, headers: dict | None = None):
+    safe_url = _validate_public_url(url)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    req = urllib.request.Request(safe_url, headers=headers or {})
+    return opener.open(req, timeout=timeout)
+
+
+def _download_with_limit(resp, dest_path: str, max_bytes: int) -> None:
+    content_length = resp.headers.get("Content-Length")
+    if content_length:
+        try:
+            if int(content_length) > max_bytes:
+                raise ValueError(f"File exceeds {max_bytes // (1024 * 1024)} MB limit")
+        except ValueError as e:
+            if "exceeds" in str(e):
+                raise
+    downloaded = 0
+    with open(dest_path, "wb") as f:
+        while True:
+            chunk = resp.read(8192)
+            if not chunk:
+                break
+            downloaded += len(chunk)
+            if downloaded > max_bytes:
+                raise ValueError(f"File exceeds {max_bytes // (1024 * 1024)} MB limit")
+            f.write(chunk)
 
 
 def _requires_api_key(path: str) -> bool:
@@ -986,28 +1070,12 @@ def stage_voice_url(req: StageUrlRequest):
     os.close(fd)
 
     try:
-        resp = urllib.request.urlopen(url, timeout=30)
-        content_length = resp.headers.get("Content-Length")
-        if content_length and int(content_length) > MAX_UPLOAD_SIZE:
+        with _open_safe_url(url, timeout=30) as resp:
+            _download_with_limit(resp, tmp_path, MAX_UPLOAD_SIZE)
+    except ValueError as e:
+        if os.path.exists(tmp_path):
             os.unlink(tmp_path)
-            raise HTTPException(
-                status_code=422, detail=f"File exceeds {MAX_UPLOAD_SIZE // (1024 * 1024)} MB limit"
-            )
-
-        downloaded = 0
-        with open(tmp_path, "wb") as f:
-            while True:
-                chunk = resp.read(8192)
-                if not chunk:
-                    break
-                downloaded += len(chunk)
-                if downloaded > MAX_UPLOAD_SIZE:
-                    os.unlink(tmp_path)
-                    raise HTTPException(
-                        status_code=422,
-                        detail=f"File exceeds {MAX_UPLOAD_SIZE // (1024 * 1024)} MB limit",
-                    )
-                f.write(chunk)
+        raise HTTPException(status_code=422, detail=str(e))
     except urllib.error.HTTPError as e:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
@@ -1056,8 +1124,7 @@ def get_stage_voice(name: str):
     path = os.path.join(STAGE_DIR, safe)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail=f"Staged voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(STAGE_DIR)):
+    if not _is_within_dir(path, STAGE_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     return FileResponse(path, media_type="audio/wav")
 
@@ -1070,8 +1137,7 @@ def delete_stage_voice(name: str):
     path = os.path.join(STAGE_DIR, safe)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail=f"Staged voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(STAGE_DIR)):
+    if not _is_within_dir(path, STAGE_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     os.remove(path)
     return {"deleted": safe}
@@ -1087,8 +1153,7 @@ async def save_stage_voice(name: str):
     stage_path = os.path.join(STAGE_DIR, safe)
     if not os.path.exists(stage_path):
         raise HTTPException(status_code=404, detail=f"Staged voice '{name}' not found")
-    real = os.path.realpath(stage_path)
-    if not real.startswith(os.path.realpath(STAGE_DIR)):
+    if not _is_within_dir(stage_path, STAGE_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
 
     stem = safe[:-4]
@@ -1138,8 +1203,7 @@ def get_voice(name: str):
     path = resolve_voice(name)
     if not path:
         raise HTTPException(status_code=404, detail=f"Voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(VOICES_DIR)):
+    if not _is_within_dir(path, VOICES_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     return FileResponse(path, media_type="audio/wav")
 
@@ -1154,8 +1218,7 @@ def rename_voice(
     path = resolve_voice(name)
     if not path:
         raise HTTPException(status_code=404, detail=f"Voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(VOICES_DIR)):
+    if not _is_within_dir(path, VOICES_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
 
     safe_new = "".join(c for c in new_name if c.isalnum() or c in "-_.").rstrip(".") or "voice"
@@ -1223,8 +1286,7 @@ def delete_voice(name: str):
     path = resolve_voice(name)
     if not path:
         raise HTTPException(status_code=404, detail=f"Voice '{name}' not found")
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(VOICES_DIR)):
+    if not _is_within_dir(path, VOICES_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
 
     parent_dir = os.path.dirname(path)
@@ -1354,7 +1416,7 @@ def list_sfx_files():
 def get_sfx_file(name: str):
     fpath = os.path.join(SFX_DIR, name)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(SFX_DIR)):
+    if not _is_within_dir(real, SFX_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"SFX '{name}' not found")
@@ -1370,7 +1432,7 @@ def get_sfx_file(name: str):
 def rename_sfx(name: str, new_name: str):
     fpath = os.path.join(SFX_DIR, name)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(SFX_DIR)):
+    if not _is_within_dir(real, SFX_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"SFX '{name}' not found")
@@ -1397,7 +1459,7 @@ def rename_sfx(name: str, new_name: str):
 def delete_sfx(name: str):
     fpath = os.path.join(SFX_DIR, name)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(SFX_DIR)):
+    if not _is_within_dir(real, SFX_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"SFX '{name}' not found")
@@ -1477,7 +1539,7 @@ def list_outputs_detail():
 def get_output(filename: str):
     fpath = os.path.join(OUTPUTS_DIR, filename)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(OUTPUTS_DIR)):
+    if not _is_within_dir(real, OUTPUTS_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"Output '{filename}' not found")
@@ -1495,7 +1557,7 @@ def get_output(filename: str):
 def delete_output(filename: str):
     fpath = os.path.join(OUTPUTS_DIR, filename)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(OUTPUTS_DIR)):
+    if not _is_within_dir(real, OUTPUTS_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(real):
         raise HTTPException(status_code=404, detail=f"Output '{filename}' not found")
@@ -1594,7 +1656,7 @@ async def transcribe_audio(
 def update_output_meta(filename: str, body: dict = Body(...)):
     fpath = os.path.join(OUTPUTS_DIR, filename)
     real = os.path.realpath(fpath)
-    if not real.startswith(os.path.realpath(OUTPUTS_DIR)):
+    if not _is_within_dir(real, OUTPUTS_DIR):
         raise HTTPException(status_code=403, detail="Access denied")
     json_path = real + ".json"
     existing = {}
@@ -2289,15 +2351,19 @@ def prepare_segment_request(
 
 def download_audio_url(url: str, dest_path: str) -> bool:
     try:
-        req = urllib.request.Request(
+        with _open_safe_url(
             url,
-            headers={"User-Agent": "Sonus/0.1.0 Speech-Stitcher"},
-        )
-        with urllib.request.urlopen(req, timeout=15) as response:
-            with open(dest_path, "wb") as f:
-                shutil.copyfileobj(response, f)
+            timeout=15,
+            headers={"User-Agent": f"Sonus/{app.version} Speech-Stitcher"},
+        ) as response:
+            _download_with_limit(response, dest_path, MAX_UPLOAD_SIZE)
         return True
     except Exception as e:
+        if os.path.exists(dest_path):
+            try:
+                os.unlink(dest_path)
+            except OSError:
+                pass
         logger.error("audio_download_failed url=%s: %s", url, e)
         return False
 
@@ -2422,14 +2488,8 @@ async def openai_speech(req: OpenAIRequest, request: Request):
         elif isinstance(seg, AudioSegment):
             is_url = seg.src.startswith("http://") or seg.src.startswith("https://")
             if not is_url:
-                resolved_local = seg.src
-                if not os.path.isabs(resolved_local):
-                    sfx_path = os.path.join(SFX_DIR, seg.src)
-                    if os.path.exists(sfx_path):
-                        resolved_local = sfx_path
-                    else:
-                        resolved_local = os.path.join(os.getcwd(), seg.src)
-                if not os.path.exists(resolved_local):
+                resolved_local = _resolve_safe_sfx_path(seg.src)
+                if not resolved_local:
                     if seg.fallback_text:
                         fallback_seg = TextSegment(
                             seg.fallback_text, seg.voice, seg.speed, seg.temperature
@@ -2442,8 +2502,8 @@ async def openai_speech(req: OpenAIRequest, request: Request):
                         raise HTTPException(
                             status_code=422,
                             detail=(
-                                f"Local audio file '{seg.src}' does not exist "
-                                "and no fallback text was provided."
+                                f"Local audio file '{seg.src}' is not allowed or does not exist "
+                                "inside sfx/ and no fallback text was provided."
                             ),
                         )
             else:
@@ -2520,15 +2580,7 @@ async def openai_speech(req: OpenAIRequest, request: Request):
                         if success and os.path.exists(download_path):
                             audio_file_path = download_path
                     else:
-                        resolved_local = seg.src
-                        if not os.path.isabs(resolved_local):
-                            sfx_path = os.path.join(SFX_DIR, seg.src)
-                            if os.path.exists(sfx_path):
-                                resolved_local = sfx_path
-                            else:
-                                resolved_local = os.path.join(os.getcwd(), seg.src)
-                        if os.path.exists(resolved_local):
-                            audio_file_path = resolved_local
+                        audio_file_path = _resolve_safe_sfx_path(seg.src)
 
                     conversion_success = False
                     if audio_file_path:
@@ -2669,8 +2721,7 @@ async def openai_speech(req: OpenAIRequest, request: Request):
                         detail="WAV-to-MP3 conversion failed — is ffmpeg installed?",
                     )
 
-            real_out = os.path.realpath(output_path)
-            if not real_out.startswith(os.path.realpath(OUTPUTS_DIR)):
+            if not _is_within_dir(output_path, OUTPUTS_DIR):
                 raise HTTPException(status_code=500, detail="Output path outside allowed directory")
 
             params = {

@@ -85,7 +85,7 @@ More on each engine:
 
 ---
 
-## Get started in 30 seconds
+## Get started
 
 ```bash
 git clone https://github.com/CodeWith-Sanchit/sonus.git
@@ -95,17 +95,27 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 brew install ffmpeg
+bash scripts/download_models.sh models kokoro
 ```
 
-Download models for at least one engine (check the engine docs above), then:
+Start the server:
 
 ```bash
 source venv/bin/activate
 python server.py
-# Listening on http://0.0.0.0:8000
+# Listening on http://127.0.0.1:8000
 ```
 
 Interactive API docs: **http://localhost:8000/api-docs**
+
+Generate your first audio file:
+
+```bash
+curl -X POST http://localhost:8000/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"model": "kokoro", "input": "Hello world", "voice": "af_bella"}' \
+  --output hello.mp3
+```
 
 ---
 

@@ -1,7 +1,9 @@
 import asyncio
+import ipaddress
 import json
 import logging
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -245,13 +247,86 @@ app = FastAPI(
     ],
 )
 
+def _get_allowed_origins() -> list[str]:
+    raw = os.environ.get("SONUS_CORS_ORIGINS", "")
+    return [o.strip().rstrip("/").lower() for o in raw.split(",") if o.strip()]
+
+
+def _is_loopback_host(host: str) -> bool:
+    h = host.strip().lower()
+    if h in ("localhost", ""):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_origin_allowed(origin: str, request: Request) -> bool:
+    norm = origin.strip().rstrip("/").lower()
+    host = request.headers.get("host", "")
+    if host:
+        self_origin = f"{request.url.scheme}://{host}".rstrip("/").lower()
+        if norm == self_origin:
+            return True
+    return norm in _get_allowed_origins()
+
+
+_STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+_AUTH_EXEMPT_PREFIXES = (
+    "/css/",
+    "/js/",
+    "/site/",
+    "/mcp-docs/",
+)
+_AUTH_EXEMPT_PATHS = {
+    "/",
+    "/index.html",
+    "/logo.jpg",
+    "/favicon.ico",
+    "/health",
+    "/api-docs",
+    "/openapi.json",
+    "/docs",
+    "/redoc",
+}
+
+
+def _requires_api_key(path: str) -> bool:
+    if path in _AUTH_EXEMPT_PATHS:
+        return False
+    return not any(path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES)
+
+
+_CORS_ORIGINS = _get_allowed_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_CORS_ORIGINS,
+    allow_credentials=bool(_CORS_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _security_middleware(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if origin and request.method in _STATE_CHANGING_METHODS:
+        if not _is_origin_allowed(origin, request):
+            return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
+
+    api_key = os.environ.get("SONUS_API_KEY", "").strip()
+    if api_key and request.method != "OPTIONS" and _requires_api_key(request.url.path):
+        auth = request.headers.get("authorization", "")
+        scheme, _, token = auth.partition(" ")
+        if scheme.lower() != "bearer" or not secrets.compare_digest(token, api_key):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Invalid or missing API key"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    return await call_next(request)
 
 app.include_router(presets_router)
 
@@ -2689,7 +2764,13 @@ app.mount("/", StaticFiles(directory="static", html=True), name="ui")
 
 
 if __name__ == "__main__":
-    import os
-
+    host = os.environ.get("SONUS_HOST", "127.0.0.1").strip() or "127.0.0.1"
     port = int(os.environ.get("PORT", 8000))
-    uvicorn.run("server:app", host="0.0.0.0", port=port, reload=False, backlog=4096)
+    if not _is_loopback_host(host) and not os.environ.get("SONUS_API_KEY", "").strip():
+        logger.warning(
+            "Binding to %s without SONUS_API_KEY set. "
+            "Anyone who can reach port %d can call all endpoints, including delete routes.",
+            host,
+            port,
+        )
+    uvicorn.run("server:app", host=host, port=port, reload=False, backlog=4096)

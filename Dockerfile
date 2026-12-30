@@ -52,7 +52,8 @@ RUN mkdir -p models/kokoro models/piper voices outputs/server
 # The engine gracefully skips itself when models are not present,
 # but we also suppress MLX import errors in Docker explicitly.
 ENV TOKENIZERS_PARALLELISM=false \
-    TTS_DISABLE_QWEN=1
+    TTS_DISABLE_QWEN=1 \
+    SONUS_HOST=0.0.0.0
 
 EXPOSE 8000
 

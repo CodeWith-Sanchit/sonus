@@ -27,4 +27,4 @@ jobs:
           pip install fastapi uvicorn python-multipart "pydantic>=2.0" soundfile numpy mcp httpx pytest
 
       - name: Run pytest
-        run: pytest tests/ -v
+        run: python -m pytest tests/ -v

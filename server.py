@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -212,13 +213,25 @@ def _save_voice_metadata(meta: dict[str, dict]):
         json.dump(meta, f, indent=2, default=str)
 
 
+def _load_app_version() -> str:
+    pyproject = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pyproject.toml")
+    try:
+        with open(pyproject, "rb") as f:
+            data = tomllib.load(f)
+        return str(data.get("project", {}).get("version", "0.0.0"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return "0.0.0"
+
+
+APP_VERSION = _load_app_version()
+
 app = FastAPI(
     title="Sonus",
     description=(
         "Sonus — Speak freely. Multi-engine, offline local audio server "
         "supporting Speech, Music, SFX, and Speech-to-Text."
     ),
-    version="1.0.0",
+    version=APP_VERSION,
     docs_url="/api-docs",
     openapi_tags=[
         {

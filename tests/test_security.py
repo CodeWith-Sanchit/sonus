@@ -66,3 +66,11 @@ def test_is_loopback_host():
     assert server._is_loopback_host("::1") is True
     assert server._is_loopback_host("0.0.0.0") is False
     assert server._is_loopback_host("192.168.1.10") is False
+
+
+def test_app_version_matches_pyproject():
+    import tomllib
+
+    with open("pyproject.toml", "rb") as f:
+        expected = tomllib.load(f)["project"]["version"]
+    assert server.app.version == expected

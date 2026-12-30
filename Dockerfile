@@ -42,7 +42,7 @@ RUN pip install --no-cache-dir \
         "pydantic>=2.0"
 
 # Copy application source
-COPY server.py .
+COPY pyproject.toml server.py .
 COPY src/ src/
 
 # Runtime directories (models/voices/outputs are expected to be mounted)

@@ -157,6 +157,7 @@ class DocFiles(StaticFiles):
         return await super().get_response(path, scope)
 
 
+from src.paths import DATA_DIR, models_dir, outputs_dir, resource_path
 from src.presets import presets_router
 from src.ssml import needs_ssml, to_ssml
 from src.stt.base import discover as discover_stt
@@ -172,7 +173,7 @@ from src.voice_descriptions import get_voice_description
 TTS_ENGINES = discover_tts()
 STT_ENGINES = discover_stt()
 
-OUTPUTS_DIR = os.path.join(os.getcwd(), "outputs", "server")
+OUTPUTS_DIR = os.path.join(outputs_dir(), "server")
 
 # Simple TTL cache for /outputs/detail
 _outputs_cache = {"ts": 0, "data": None}
@@ -1857,7 +1858,7 @@ def _attach_disk_size(entry: dict) -> dict:
             total_bytes += sz
             remove_targets.append(
                 {
-                    "path": os.path.relpath(p, os.getcwd()),
+                    "path": os.path.relpath(p, DATA_DIR),
                     "size_bytes": sz,
                     "size": _format_size(sz),
                     "is_cache": False,
@@ -1904,7 +1905,7 @@ def _run_model_download_job(model_id: str, commands: list[str]) -> None:
     import shlex
     import sys
 
-    models_root = os.path.realpath(os.path.join(os.getcwd(), "models"))
+    models_root = os.path.realpath(models_dir())
 
     def _set_job(status: str, message: str = "", error: str = "") -> None:
         with _download_jobs_lock:
@@ -1925,7 +1926,7 @@ def _run_model_download_job(model_id: str, commands: list[str]) -> None:
             m_hf = re.match(r"^hf\s+download\s+(\S+)\s+--local-dir\s+(\S+)(.*)$", cmd)
             if m_hf:
                 repo_id = m_hf.group(1)
-                local_dir = os.path.realpath(os.path.join(os.getcwd(), m_hf.group(2)))
+                local_dir = os.path.realpath(os.path.join(DATA_DIR, m_hf.group(2)))
                 if local_dir == models_root or not local_dir.startswith(models_root + os.sep):
                     raise RuntimeError(f"Unsafe target directory: {m_hf.group(2)}")
                 extra_tokens = shlex.split(m_hf.group(3)) if m_hf.group(3).strip() else []
@@ -1953,7 +1954,7 @@ def _run_model_download_job(model_id: str, commands: list[str]) -> None:
             m_curl = re.match(r"^curl\s+-LO\s+(\S+)\s+--output-dir\s+(\S+)$", cmd)
             if m_curl:
                 url = m_curl.group(1)
-                out_dir = os.path.realpath(os.path.join(os.getcwd(), m_curl.group(2)))
+                out_dir = os.path.realpath(os.path.join(DATA_DIR, m_curl.group(2)))
                 if out_dir == models_root or not out_dir.startswith(models_root + os.sep):
                     raise RuntimeError(f"Unsafe target directory: {m_curl.group(2)}")
                 os.makedirs(out_dir, exist_ok=True)
@@ -1969,7 +1970,7 @@ def _run_model_download_job(model_id: str, commands: list[str]) -> None:
                 cmd,
             )
             if m_piper:
-                out_dir = os.path.realpath(os.path.join(os.getcwd(), m_piper.group(1)))
+                out_dir = os.path.realpath(os.path.join(DATA_DIR, m_piper.group(1)))
                 if out_dir == models_root or not out_dir.startswith(models_root + os.sep):
                     raise RuntimeError(f"Unsafe target directory: {m_piper.group(1)}")
                 os.makedirs(out_dir, exist_ok=True)
@@ -2144,7 +2145,7 @@ def _resolve_model_remove_targets(entry: dict) -> list[str]:
     import glob as _glob
     import re
 
-    models_root = os.path.realpath(os.path.join(os.getcwd(), "models"))
+    models_root = os.path.realpath(models_dir())
     install = entry.get("install") or {}
     commands = install.get("commands") or []
     targets: list[str] = []
@@ -2152,20 +2153,20 @@ def _resolve_model_remove_targets(entry: dict) -> list[str]:
     for cmd in commands:
         m_hf = re.match(r"^\s*hf\s+download\s+\S+\s+--local-dir\s+(\S+)", cmd)
         if m_hf:
-            targets.append(os.path.join(os.getcwd(), m_hf.group(1)))
+            targets.append(os.path.join(DATA_DIR, m_hf.group(1)))
             continue
         m_curl = re.match(r"^\s*curl\s+-LO\s+(\S+)\s+--output-dir\s+(\S+)", cmd)
         if m_curl:
             fname = os.path.basename(m_curl.group(1))
             if fname:
-                targets.append(os.path.join(os.getcwd(), m_curl.group(2), fname))
+                targets.append(os.path.join(DATA_DIR, m_curl.group(2), fname))
             continue
         m_piper = re.match(
             r"^\s*python\s+-m\s+piper\.download_voices\s+--download-dir\s+(\S+)\s+(\S+)",
             cmd,
         )
         if m_piper:
-            pattern = os.path.join(os.getcwd(), m_piper.group(1), f"{m_piper.group(2)}.*")
+            pattern = os.path.join(DATA_DIR, m_piper.group(1), f"{m_piper.group(2)}.*")
             targets.extend(_glob.glob(pattern))
 
     if entry.get("engine") == "tangoflux":
@@ -2220,10 +2221,10 @@ def delete_v1_model(model_id: str, include_cache: bool = False):
     for path in targets:
         if os.path.isdir(path):
             shutil.rmtree(path)
-            deleted.append(os.path.relpath(path, os.getcwd()))
+            deleted.append(os.path.relpath(path, DATA_DIR))
         elif os.path.isfile(path) or os.path.islink(path):
             os.remove(path)
-            deleted.append(os.path.relpath(path, os.getcwd()))
+            deleted.append(os.path.relpath(path, DATA_DIR))
 
     for cpath in cache_targets:
         if os.path.isdir(cpath):
@@ -2821,10 +2822,10 @@ app.add_route("/mcp", route=mcp_handler, include_in_schema=False)
 app.add_route("/mcp/", route=mcp_handler, include_in_schema=False)
 app.router.lifespan_context = mcp_lifespan
 
-app.mount("/mcp-docs", DocFiles(directory="docs", html=True), name="mcp-docs")
-if os.path.isdir("site"):
-    app.mount("/site", StaticFiles(directory="site", html=True), name="site")
-app.mount("/", StaticFiles(directory="static", html=True), name="ui")
+app.mount("/mcp-docs", DocFiles(directory=resource_path("docs"), html=True), name="mcp-docs")
+if os.path.isdir(resource_path("site")):
+    app.mount("/site", StaticFiles(directory=resource_path("site"), html=True), name="site")
+app.mount("/", StaticFiles(directory=resource_path("static"), html=True), name="ui")
 
 
 if __name__ == "__main__":

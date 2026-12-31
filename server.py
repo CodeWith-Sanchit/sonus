@@ -2828,7 +2828,7 @@ app.mount("/", StaticFiles(directory="static", html=True), name="ui")
 
 
 if __name__ == "__main__":
-    host = os.environ.get("SONUS_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    host = os.environ.get("SONUS_HOST", "0.0.0.0").strip() or "0.0.0.0"
     port = int(os.environ.get("PORT", 8000))
     if not _is_loopback_host(host) and not os.environ.get("SONUS_API_KEY", "").strip():
         logger.warning(

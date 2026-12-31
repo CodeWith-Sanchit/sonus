@@ -103,7 +103,7 @@ Start the server:
 ```bash
 source venv/bin/activate
 python server.py
-# Listening on http://127.0.0.1:8000
+# Listening on http://0.0.0.0:8000
 ```
 
 Interactive API docs: **http://localhost:8000/api-docs**
